@@ -33,7 +33,10 @@ The implemented coordinator accepts one already-validated task and a mapping of 
 4. If an adapter is absent, report `adapter_unavailable`; do not infer a zero-size result.
 5. Verify the adapter result matches the configured provider, target ID, and threshold.
 6. Keep target results independent. The task is successful only when every target succeeds.
-7. Return a JSON-serializable run result. The coordinator does not currently call the journal or report modules.
+7. Return a JSON-serializable run result.
+8. The optional library workflow can accept that result, append its sanitized form to a caller-selected journal, and render the deterministic report. A journal failure is reported separately and does not rewrite the measurement outcome.
+
+The coordinator itself remains free of persistence and reporting side effects. The workflow is not called by the CLI and is not scheduled.
 
 An adapter exception is converted to a sanitized `adapter_error`. Non-success adapter results never retain a numeric size or threshold comparison.
 
@@ -59,10 +62,11 @@ The repository contains:
 - `src/hostvds_monitor/measure.py` — local no-follow directory measurement.
 - `src/hostvds_monitor/vps.py` — fixed-scope VPS adapter.
 - `src/hostvds_monitor/runner.py` — adapter-injected task coordinator.
+- `src/hostvds_monitor/workflow.py` — explicit journal-and-report workflow.
 - `src/hostvds_monitor/journal.py` — append-only JSONL serialization and sanitized persistence helper.
 - `src/hostvds_monitor/report.py` — deterministic plain-text report formatter.
 - `docs/journal-and-reports.md` — journal/report behavior and boundaries.
-- `tests/` — synthetic unit tests, including CLI tests.
+- `tests/` — synthetic unit tests, including workflow and CLI tests.
 
 ## 7. CLI boundary
 
@@ -72,17 +76,17 @@ The CLI exposes only three read-only subcommands:
 - `validate` loads and validates a registry.
 - `report` reads an existing run-record JSON file and prints a sanitized deterministic report.
 
-The CLI does not import/select adapters, call `run_task`, perform measurements, connect to VPS/Dropbox, write files, append to the journal, or schedule tasks. There is deliberately no task-execution subcommand.
+The CLI does not import/select adapters, call `run_task` or the journal workflow, perform measurements, connect to VPS/Dropbox, write files, append to the journal, or schedule tasks. There is deliberately no task-execution subcommand.
 
 ## 8. Technology boundaries
 
 - Python: validation, measurement, result coordination, journal serialization, report formatting, and read-only CLI.
 - JSON: task definitions and configuration examples.
-- JSONL: append-only execution records. The library append function is implemented but is not wired into the coordinator or CLI.
+- JSONL: append-only execution records. The library append function is now called by the explicit workflow, but is not wired into the coordinator or CLI.
 - GitHub: source control and code review.
 - GitHub Actions: repository tests and quality checks only.
 
-GitHub Actions must not execute commands on the VPS, expose an SSH endpoint, or perform remote administration. The coordinator is not wired to a schedule or live environment.
+GitHub Actions must not execute commands on the VPS, expose an SSH endpoint, or perform remote administration. The workflow is a callable library API only; it is not wired to a schedule or live environment.
 
 ## 9. Security requirements
 
@@ -100,7 +104,9 @@ The journal module validates run records, removes unknown/free-form fields, and 
 
 The report module formats validated records deterministically. It reports target outcomes independently, omits numeric measurements for non-success targets, excludes free-form adapter details, and escapes control characters in task IDs, labels, and error codes.
 
-These are library-level capabilities only. The coordinator and CLI do not currently invoke the journal. Backup, retention, recovery procedures, and live persistence on the VPS are not implemented.
+The explicit workflow combines these library functions after one caller-requested run. It requires a caller-selected journal path and explicit adapter mapping; it does not create parent directories or choose production adapters. If persistence fails, it returns the task result and report with `journal_status=failed` and a sanitized `journal_write_failed` code.
+
+Backup, retention, recovery procedures, and live persistence on the VPS are not implemented.
 
 ## 11. Adapter design
 
@@ -120,13 +126,14 @@ Implemented in source and covered by synthetic tests:
 - Adapter-injected task coordinator with disabled-task handling, explicit adapter selection, target-contract checks, sanitized failures, and JSON-serializable results.
 - Append-only JSONL journal helper with record sanitization and file safety checks.
 - Deterministic plain-text report formatter with control-character escaping.
+- Explicit library workflow integrating one task result, append-only journaling, and report formatting.
 - Read-only CLI for task listing, registry validation, and rendering an existing run record.
 - GitHub Actions unit-test workflow with `contents: read` only.
 
 Not implemented:
 - Dropbox adapter or Dropbox authorization.
 - Live VPS or Dropbox measurements.
-- Task-execution CLI, journal integration into the coordinator, deployment, local VPS runner, or scheduling.
+- Task-execution CLI, workflow integration into the CLI, deployment, local VPS runner, or scheduling.
 - Alerts, retention, or live state synchronization.
 
 The current CI does not connect to VPS or Dropbox. No live execution or server-side change is authorized by this implementation.

@@ -2,7 +2,7 @@
 
 ## 1. Scope and security posture
 
-`hostvds-monitor` is a security-first monitoring project for the VPS `server-r4ho75`. The repository contains registry validation, a local no-follow measurement primitive, a fixed-scope VPS adapter, an adapter-injected task coordinator, a sanitized journal/report library, and a read-only CLI. None of these components is automatically scheduled or connected to a live VPS/Dropbox environment.
+`hostvds-monitor` is a security-first project for the VPS `server-r4ho75`. The repository contains registry validation, a local no-follow measurement primitive, a fixed-scope VPS adapter, an adapter-injected task coordinator, a sanitized journal/report library, an explicit journal workflow, and a read-only CLI. None of these components is automatically scheduled or connected to a live VPS/Dropbox environment.
 
 The repository is public. Treat every committed file as publicly readable. Do not rely on repository visibility as a security boundary.
 
@@ -18,8 +18,9 @@ Never commit passwords, API tokens, access keys, recovery codes, SSH private key
 - Do not connect the VPS to GitHub Actions.
 - Do not expose an SSH endpoint or remote command runner through GitHub.
 - Do not run arbitrary shell commands received from repository files, issues, pull requests, or workflow inputs.
-- The coordinator invokes only adapters explicitly passed by its caller; it does not auto-discover or import a live adapter.
-- The CLI does not load adapters, call the coordinator, make network requests, or execute tasks.
+- The coordinator and workflow invoke only adapters explicitly passed by their caller; neither discovers or imports a live adapter automatically.
+- The workflow writes only to the exact journal path explicitly supplied by its caller; it does not create parent directories.
+- The CLI does not load adapters, call the coordinator/workflow, make network requests, execute tasks, or write files.
 
 Any remote administration design requires a separate threat review, narrowly scoped permissions, and explicit user approval before implementation.
 
@@ -50,7 +51,7 @@ Treat pull-request content, issue text, commit messages, and workflow inputs as 
 
 Future execution records should contain task ID, UTC timestamps, outcome, checks performed, measured values, and concise sanitized errors. Do not log secrets or full environment dumps. The protected VPS state directory, if used in a separately approved deployment, must preserve root-only access: directories `root:root` mode `0700`, files `root:root` mode `0600`.
 
-The current coordinator returns an in-memory JSON-serializable result only. It does not write logs, files, or state. The CLI only reads the registry or a supplied run-record JSON file and prints output; it does not write a journal or other files.
+The journal workflow returns the in-memory task result and sanitized report even when journal persistence fails. In that case it explicitly returns `journal_status=failed` and `journal_error_code=journal_write_failed`; callers must not treat the record as persisted. The CLI remains read-only and does not invoke this workflow.
 
 ## 8. Dependencies and code changes
 
@@ -62,6 +63,6 @@ Do not publish exploitable details, credentials, or private server data in publi
 
 ## 10. Current implementation boundary
 
-Implemented: configuration validation, no-follow local measurement, fixed-scope VPS adapter, adapter-injected coordinator, append-only journal helper, deterministic report formatter, read-only CLI, and synthetic unit tests.
+Implemented: configuration validation, no-follow local measurement, fixed-scope VPS adapter, adapter-injected coordinator, append-only journal helper, deterministic report formatter, explicit journal workflow, read-only CLI, and synthetic unit tests.
 
-Not implemented: Dropbox adapter, live measurements, task-execution CLI, VPS deployment, scheduler, journal integration into the coordinator/CLI, alerts, or live state synchronization. GitHub Actions remains repository-only CI. Code changes and synthetic tests do not authorize a live VPS run.
+Not implemented: Dropbox adapter, live measurements, task-execution CLI, VPS deployment, scheduler, CLI integration, alerts, or live state synchronization. GitHub Actions remains repository-only CI. Code changes and synthetic tests do not authorize a live VPS run.
