@@ -231,5 +231,26 @@ class ManualRunnerTests(unittest.TestCase):
             self.assertIn("Journal: FAILED", stdout.getvalue())
 
 
+    def test_symlinked_journal_ancestor_rejected_before_adapter_factory(self):
+        calls, stderr = [], io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            config, _ = self._files(directory)
+            root = Path(directory)
+            real_parent = root / "real"
+            real_parent.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(real_parent, target_is_directory=True)
+            journal = alias / "runs.jsonl"
+            with contextlib.redirect_stderr(stderr):
+                code = main(
+                    ["--config", str(config), "--task-id", "VPS-DAILY-001",
+                     "--journal", str(journal), "--confirm"],
+                    adapter_factory=self._factory(calls),
+                )
+            self.assertEqual(code, 2)
+            self.assertEqual(calls, [])
+            self.assertFalse((real_parent / "runs.jsonl").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
