@@ -1,0 +1,114 @@
+# Architecture
+
+## 1. Purpose
+
+`hostvds-monitor` is a lightweight, security-first project for monitoring the VPS `server-r4ho75` and tracking a small set of approved recurring tasks. It is intended to reduce dependence on paid browser-automation runs.
+
+This document describes the intended architecture. A component is not considered implemented until it has been added, tested, and recorded in the project log.
+
+## 2. Source of truth and state ownership
+
+- **Notion** is the primary source of truth for project decisions, task definitions, operating procedures, and human-readable status.
+- **The VPS** holds a protected secondary operational journal and the current machine-readable task state needed for recovery.
+- **GitHub** stores source code, documentation, tests, and version history. It must not store live server state or secrets.
+
+The VPS state directory is `/var/lib/task-state/`, with these subdirectories:
+
+- `current/` — current task registry and current state.
+- `history/` — append-only execution history and results.
+- `backups/` — protected backups of task-state files.
+
+The directory tree is owned by `root:root` and has mode `0700`. Journal/state files are owned by `root:root` and have mode `0600`. Preserve these permissions when maintaining the state store.
+
+## 3. Task model
+
+Each task should have a stable ID, a human-readable name, an enabled/disabled state, a frequency, a read/write classification, the checks it performs, and its last known result.
+
+Operational rules:
+
+- No more than **three active tasks** at a time.
+- A daily task list is reviewed once per day; execution is not automatically scheduled unless separately approved.
+- A task may be run only when it is present in the approved task registry.
+- Record success, failure, skipped execution, interruption, and the reason for each outcome.
+- Do not silently retry a failed or interrupted operation.
+- Changes to task definitions or to the VPS require explicit user approval.
+
+## 4. Execution flow
+
+1. Read the approved task registry.
+2. Validate the task ID, enabled state, and permitted operation.
+3. Run only the checks explicitly defined for that task.
+4. Collect results without changing monitored files or services.
+5. Append a structured result to the execution journal.
+6. Produce a concise status report: completed, failed, skipped, or interrupted.
+7. Reconcile the report with the project record in Notion.
+
+If a run is interrupted, the next run must inspect the last recorded state before continuing. It must not assume that an interrupted step either completed or did not complete.
+
+## 5. Initial monitoring task
+
+Task ID: `VPS-DAILY-001`
+
+Purpose: check the total size of two locations independently:
+
+- VPS: `/srv/temp-convert/`
+- Dropbox: `/TempFile.org`
+
+Threshold: `100000000` bytes for each location separately.
+
+This check is read-only. It must report the measured size and whether the individual threshold is exceeded. It must not delete, move, rename, or modify files.
+
+## 6. Repository layout (intended)
+
+```text
+hostvds-monitor/
+├── README.md
+├── docs/
+│   └── architecture.md
+├── config/
+│   └── tasks.example.json
+├── src/
+│   └── hostvds_monitor/
+├── tests/
+└── .github/
+    └── workflows/
+```
+
+Only example configuration with placeholder values belongs in Git. Live task state remains on the VPS; project decisions and approved task definitions remain documented in Notion.
+
+## 7. Technology boundaries
+
+- Python: monitoring logic and validation.
+- JSON: task definitions and configuration examples.
+- JSONL: append-only execution records.
+- GitHub: source control and code review.
+- GitHub Actions: initially limited to linting, static checks, and automated tests.
+
+GitHub Actions must not execute arbitrary shell commands on the VPS, expose an SSH endpoint, or perform remote administration. Remote execution is out of scope until a separate design, threat review, and explicit approval exist.
+
+## 8. Security requirements
+
+- Never commit passwords, API tokens, SSH private keys, cookies, recovery codes, or live credentials.
+- Do not request or print secrets in logs.
+- Prefer read-only checks and least privilege.
+- Do not modify services, firewall rules, users, certificates, or files without explicit approval.
+- Do not automatically delete or move user data.
+- Validate task inputs and paths before use; reject paths outside the task's declared scope.
+- Keep operational logs free of credentials and other sensitive values.
+
+## 9. Recovery and auditability
+
+Every execution record should include, at minimum:
+
+- task ID;
+- start and finish timestamps (UTC);
+- outcome: `success`, `failed`, `skipped`, or `interrupted`;
+- checks attempted;
+- measured values and threshold comparisons, where applicable;
+- a short error or skip reason, if relevant.
+
+The journal is append-only during normal operation. Corrections should be recorded as new entries rather than silently rewriting past outcomes. Backups must remain inside the protected state directory.
+
+## 10. Implementation status
+
+This is a target design, not a claim that all components already exist. Implement and test one small read-only capability at a time. Update this document and the Notion project record when an approved design decision changes.
