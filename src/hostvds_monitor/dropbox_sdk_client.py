@@ -9,11 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from .dropbox import (
-    DROPBOX_TARGET_PATH,
-    DropboxAPIError,
-    DropboxPage,
-)
+from .dropbox import DROPBOX_TARGET_PATH, DropboxAPIError, DropboxPage
 from .dropbox_sdk import as_dropbox_api_error, normalize_sdk_page
 
 
@@ -30,21 +26,18 @@ class DropboxSDKClientAdapter:
         self._client = client
 
     @staticmethod
-    def _raise_sanitized(exc: Exception) -> None:
-        # Construct the contract error inside the handler, then raise it after
-        # leaving the handler so the SDK exception is not retained as context.
-        error = as_dropbox_api_error(exc)
-        raise error
+    def _sanitized_error(exc: Exception) -> DropboxAPIError:
+        return as_dropbox_api_error(exc)
 
     @staticmethod
     def _normalize(response: Any) -> DropboxPage:
         try:
-            page = normalize_sdk_page(response)
+            return normalize_sdk_page(response)
         except DropboxAPIError:
             raise
         except Exception as exc:
-            DropboxSDKClientAdapter._raise_sanitized(exc)
-        return page
+            error = DropboxSDKClientAdapter._sanitized_error(exc)
+        raise error
 
     def list_folder(self, path: str, *, recursive: bool) -> DropboxPage:
         if path != DROPBOX_TARGET_PATH or recursive is not True:
@@ -63,7 +56,11 @@ class DropboxSDKClientAdapter:
                 include_mounted_folders=True,
             )
         except Exception as exc:
-            self._raise_sanitized(exc)
+            error = self._sanitized_error(exc)
+        else:
+            error = None
+        if error is not None:
+            raise error
         return self._normalize(response)
 
     def list_folder_continue(self, cursor: str) -> DropboxPage:
@@ -79,5 +76,9 @@ class DropboxSDKClientAdapter:
         try:
             response = method(cursor)
         except Exception as exc:
-            self._raise_sanitized(exc)
+            error = self._sanitized_error(exc)
+        else:
+            error = None
+        if error is not None:
+            raise error
         return self._normalize(response)
