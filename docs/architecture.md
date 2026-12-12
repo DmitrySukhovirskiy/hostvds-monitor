@@ -2,9 +2,7 @@
 
 ## 1. Purpose
 
-`hostvds-monitor` is a lightweight, security-first project for monitoring the VPS `server-r4ho75` and tracking a small set of approved recurring tasks. It is intended to reduce dependence on paid browser-automation runs.
-
-This document distinguishes implemented components from planned components. A component is not considered implemented until it has been added, tested, and recorded in the project log.
+`hostvds-monitor` is a lightweight, security-first project for monitoring the VPS `server-r4ho75` and tracking a small set of approved recurring tasks. This document distinguishes implemented components from planned components.
 
 ## 2. Source of truth and state ownership
 
@@ -12,38 +10,32 @@ This document distinguishes implemented components from planned components. A co
 - **The VPS** is the proposed future location for a local runner and protected secondary operational journal, subject to separate approval.
 - **GitHub** stores source code, documentation, tests, and version history. It must not store live server state or secrets.
 
-The planned VPS state directory is `/var/lib/task-state/`, with these subdirectories:
-
-- `current/` — current task registry and current state.
-- `history/` — append-only execution history and results.
-- `backups/` — protected backups of task-state files.
-
-The existing server-side directory and file permissions are recorded in the project notes. Any future maintenance must preserve root-only access; no changes are authorized by this document.
+The planned VPS state directory is `/var/lib/task-state/`, with `current/`, `history/`, and `backups/`. The existing server-side directory and file permissions are recorded in Notion. No changes are authorized by this document.
 
 ## 3. Task model
 
-Each task should have a stable ID, a human-readable name, an enabled/disabled state, a frequency, a read/write classification, the checks it performs, and its last known result.
+Each task has a stable ID, name, enabled/disabled state, frequency, read/write classification, checks, and targets.
 
-Operational rules:
-
-- No more than **three active tasks** at a time.
-- A daily task list is reviewed once per day; execution is not automatically scheduled unless separately approved.
-- A task may be run only when it is present in the approved task registry.
-- Record success, failure, skipped execution, interruption, and the reason for each outcome.
+- No more than **three active tasks**.
+- A daily task list is reviewed once per day; execution is not automatically scheduled.
+- A task may run only when present in the approved registry and explicitly enabled.
+- Record success, failure, skipped execution, and interruption.
 - Do not silently retry a failed or interrupted operation.
 - Changes to task definitions or to the VPS require explicit user approval.
 
 ## 4. Execution flow
 
-1. Read the approved task registry.
-2. Validate the task ID, enabled state, and permitted operation.
-3. Run only the checks explicitly defined for that task.
-4. Collect results without changing monitored files or services.
-5. Append a structured result to the execution journal.
-6. Produce a concise status report: completed, failed, skipped, or interrupted.
-7. Reconcile the report with the project record in Notion.
+The implemented coordinator accepts one already-validated task and a mapping of explicitly injected provider adapters. It does not discover adapters or load files itself.
 
-If a run is interrupted, the next run must inspect the last recorded state before continuing. It must not assume that an interrupted step either completed or did not complete.
+1. Validate the registry before calling the coordinator.
+2. Skip a disabled task without invoking any adapter.
+3. For each configured target, call only the adapter explicitly supplied for that provider.
+4. If an adapter is absent, report `adapter_unavailable`; do not infer a zero-size result.
+5. Verify the adapter result matches the configured provider, target ID, and threshold.
+6. Keep target results independent. The task is successful only when every target succeeds.
+7. Return a JSON-serializable run result. Persistent journaling and Notion reconciliation are not yet implemented.
+
+An adapter exception is converted to a sanitized `adapter_error`. Non-success adapter results never retain a numeric size or threshold comparison.
 
 ## 5. Initial monitoring task
 
@@ -54,98 +46,66 @@ Purpose: check the total size of two locations independently:
 - VPS: `/srv/temp-convert/`
 - Dropbox: `/TempFile.org`
 
-Threshold: `100000000` bytes for each location separately.
+Threshold: `100000000` bytes for each location separately. The check is read-only and report-only. It must not delete, move, rename, or modify files.
 
-This check is read-only. It must report the measured size and whether the individual threshold is exceeded. It must not delete, move, rename, or modify files.
+The example registry remains disabled by default. The Dropbox adapter is not implemented, so a run without an explicitly supplied Dropbox adapter reports a failed target rather than a false success.
 
 ## 6. Repository layout
 
-```text
-hostvds-monitor/
-├── README.md
-├── docs/
-│   ├── architecture.md
-│   ├── security.md
-│   └── adr/
-│       └── 0001-read-only-adapters.md
-├── config/
-│   └── tasks.example.json
-├── src/
-│   └── hostvds_monitor/
-│       ├── __init__.py
-│       ├── config.py
-│       └── measure.py
-├── tests/
-│   ├── test_config.py
-│   └── test_measure.py
-└── .github/
-    └── workflows/
-        └── tests.yml
-```
-
-Only example configuration with placeholder values belongs in Git. Live task state remains on the VPS; project decisions and approved task definitions remain documented in Notion.
+The repository contains:
+- `config/tasks.example.json` — disabled example registry.
+- `src/hostvds_monitor/config.py` — strict registry validation.
+- `src/hostvds_monitor/measure.py` — local no-follow directory measurement.
+- `src/hostvds_monitor/vps.py` — fixed-scope VPS adapter.
+- `src/hostvds_monitor/runner.py` — adapter-injected task coordinator.
+- `tests/` — synthetic unit tests.
 
 ## 7. Technology boundaries
 
-- Python: monitoring logic and validation.
+- Python: validation, measurement, and result coordination.
 - JSON: task definitions and configuration examples.
-- JSONL: append-only execution records.
+- JSONL: planned append-only execution records; not implemented.
 - GitHub: source control and code review.
-- GitHub Actions: repository-level automated tests and quality checks only.
+- GitHub Actions: repository tests and quality checks only.
 
-GitHub Actions must not execute arbitrary shell commands on the VPS, expose an SSH endpoint, or perform remote administration. Remote execution is out of scope until a separate design, threat review, and explicit approval exist.
+GitHub Actions must not execute commands on the VPS, expose an SSH endpoint, or perform remote administration. The coordinator is not wired to a CLI, schedule, or live environment.
 
 ## 8. Security requirements
 
-- Never commit passwords, API tokens, SSH private keys, cookies, recovery codes, or live credentials.
+- Never commit passwords, API tokens, SSH private keys, cookies, or live credentials.
 - Do not request or print secrets in logs.
 - Prefer read-only checks and least privilege.
 - Do not modify services, firewall rules, users, certificates, or files without explicit approval.
 - Do not automatically delete or move user data.
 - Validate task inputs and paths before use; reject paths outside the task's declared scope.
-- Keep operational logs free of credentials and other sensitive values.
+- Keep operational logs free of credentials and sensitive values.
 
 ## 9. Recovery and auditability
 
-Every execution record should include, at minimum:
+Every future execution record should include task ID, UTC start/finish timestamps, outcome, checks attempted, measured values and threshold comparisons, and a sanitized error or skip reason. The journal is append-only during normal operation. Persistence, backups, retention, and recovery are not implemented by the current coordinator.
 
-- task ID;
-- start and finish timestamps (UTC);
-- outcome: `success`, `failed`, `skipped`, or `interrupted`;
-- checks attempted;
-- measured values and threshold comparisons, where applicable;
-- a short error or skip reason, if relevant.
+## 10. Adapter design
 
-The journal is append-only during normal operation. Corrections should be recorded as new entries rather than silently rewriting past outcomes. Backups must remain inside the protected state directory.
+The separate VPS and Dropbox adapter design, common result contract, permission model, Dropbox metadata-only OAuth scope, pagination handling, mount-boundary policy, and approval gates are documented in `docs/adr/0001-read-only-adapters.md`.
 
-## 10. Adapter design proposal
-
-The proposed separation of VPS and Dropbox read-only adapters, common result contract, permission model, Dropbox metadata-only OAuth scope, pagination handling, mount-boundary policy, and approval gates are documented in `docs/adr/0001-read-only-adapters.md`.
-
-Key proposal:
-
-- VPS measurement should run locally on the VPS under a dedicated unprivileged account, not through GitHub Actions or inbound SSH.
-- Dropbox measurement should use the Dropbox API metadata listing with read-only scope and cursor pagination.
-- The two measurements remain independent. Failed or incomplete scans must never be reported as zero or as below threshold.
-- A future systemd timer on the VPS is only a proposal; no scheduler is enabled.
+- VPS measurement is intended to run locally under a dedicated unprivileged account, not through GitHub Actions or inbound SSH.
+- Dropbox measurement is intended to use read-only metadata listing with cursor pagination.
+- The two measurements remain independent. Failed or incomplete scans must never be reported as zero or below threshold.
+- A future systemd timer is only a proposal; no scheduler is enabled.
 
 ## 11. Implementation status
 
-Implemented and CI-validated on PR workflow run 12 (25 unit tests passed):
-
-- Example task registry in `config/tasks.example.json`; the sample task is disabled by default.
-- Strict JSON registry validation in `src/hostvds_monitor/config.py`. It checks required/unknown fields, types, unique IDs, the active-task limit, read-only operation flags, and exact approved provider/path pairs.
-- Local read-only directory measurement in `src/hostvds_monitor/measure.py`. It uses directory file descriptors and no-follow opens, rejects paths outside the resolved allowed root, skips symlinks, and sums regular-file logical sizes only.
-- Synthetic unit tests in `tests/test_config.py` and `tests/test_measure.py`.
-- GitHub Actions workflow `.github/workflows/tests.yml`, restricted to repository tests with `contents: read`. The latest test run completed successfully with 18 tests.
-- Adapter architecture decision record: design proposal; VPS source adapter and synthetic tests are being implemented in a separate branch. No live integration.
+Implemented in source and covered by synthetic tests:
+- Strict registry validation with a maximum of three active tasks and exact approved provider/path pairs.
+- Local no-follow directory measurement.
+- Fixed-scope VPS adapter for `/srv/temp-convert/`.
+- Adapter-injected task coordinator with disabled-task handling, explicit adapter selection, target-contract checks, sanitized failures, and JSON-serializable results.
+- GitHub Actions unit-test workflow with `contents: read` only.
 
 Not implemented:
+- Dropbox adapter or Dropbox authorization.
+- Live VPS or Dropbox measurements.
+- Deployment, local VPS runner, CLI, scheduling, or JSONL journal.
+- Alerts, retention, or live state synchronization.
 
-- Actual measurement of VPS or Dropbox directories.
-- Dropbox app authorization, API token storage, or cloud traversal.
-- VPS adapter deployment or permissions review.
-- Task execution, scheduling, JSONL operational journal, or live state synchronization.
-- Any VPS connection, SSH integration, or remote command execution.
-
-The directory measurement function is a local primitive only; it is not wired into the task registry or any remote adapter. Implement and test one small read-only capability at a time. Update this document and the Notion project record when an approved design decision changes.
+The current CI does not connect to VPS or Dropbox. No live execution or server-side change is authorized by this implementation.
