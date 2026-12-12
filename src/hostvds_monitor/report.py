@@ -34,4 +34,4 @@ def format_run_report(record: Mapping[str, Any]) -> str:
             lines.append(f"  Threshold exceeded: {item.get('threshold_exceeded')}")
         elif item.get("error_code"):
             lines.append(f"  Error: {_single_line(item['error_code'])}")
-    return "\\n".join(lines)
+    return "\n".join(lines)
