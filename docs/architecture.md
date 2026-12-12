@@ -131,14 +131,14 @@ Key proposal:
 
 ## 11. Implementation status
 
-Implemented and verified:
+Implemented and CI-validated on PR workflow run 12 (25 unit tests passed):
 
 - Example task registry in `config/tasks.example.json`; the sample task is disabled by default.
 - Strict JSON registry validation in `src/hostvds_monitor/config.py`. It checks required/unknown fields, types, unique IDs, the active-task limit, read-only operation flags, and exact approved provider/path pairs.
 - Local read-only directory measurement in `src/hostvds_monitor/measure.py`. It uses directory file descriptors and no-follow opens, rejects paths outside the resolved allowed root, skips symlinks, and sums regular-file logical sizes only.
 - Synthetic unit tests in `tests/test_config.py` and `tests/test_measure.py`.
 - GitHub Actions workflow `.github/workflows/tests.yml`, restricted to repository tests with `contents: read`. The latest test run completed successfully with 18 tests.
-- Adapter architecture decision record: design proposal only; no live integration.
+- Adapter architecture decision record: design proposal; VPS source adapter and synthetic tests are being implemented in a separate branch. No live integration.
 
 Not implemented:
 

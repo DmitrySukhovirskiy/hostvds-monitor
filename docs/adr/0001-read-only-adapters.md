@@ -1,6 +1,6 @@
 # ADR-0001: Separate read-only adapters for VPS and Dropbox
 
-- Status: Proposed design; implementation is not authorized by this ADR.
+- Status: Architecture accepted; VPS adapter source code and synthetic tests separately authorized on 2026-12-13 (UTC+3). Live deployment, live scanning, Dropbox integration, and server changes remain unapproved.
 - Date: 2026-12-12 (UTC+3)
 - Scope: design only. No live VPS or Dropbox access was performed while preparing this decision.
 
@@ -11,7 +11,7 @@ The first monitoring task, `VPS-DAILY-001`, must measure two independent locatio
 - VPS directory: `/srv/temp-convert/`
 - Dropbox folder: `/TempFile.org`
 
-Each location has its own threshold of 100,000,000 bytes. A result from one provider must never be merged into or used as a substitute for the other. The repository currently contains a local directory measurement primitive and synthetic tests, but no remote adapter, runner, scheduler, journal, or live integration.
+Each location has its own threshold of 100,000,000 bytes. A result from one provider must never be merged into or used as a substitute for the other. The repository contains a local directory measurement primitive and synthetic tests. A fixed-scope VPS source adapter and its synthetic tests are being added; there is still no runner, scheduler, journal, Dropbox adapter, or live integration.
 
 GitHub Actions is restricted to repository tests. It must not connect to the VPS, hold VPS credentials, or run remote administration commands.
 
@@ -98,4 +98,4 @@ This ADR does not authorize or implement:
 2. Confirm the exact Dropbox folder and choose an approved read-only OAuth setup.
 3. Review the adapter interfaces, error contract, and pagination/mount handling.
 4. Approve the specific VPS changes required for deployment and scheduling.
-5. Implement adapters separately with synthetic tests first; only then perform a separately approved live read-only test.
+5. VPS adapter source and synthetic tests may be implemented in GitHub under the separate approval recorded above. A live read-only test still requires separate explicit approval; no permission remediation is implied.
