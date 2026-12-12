@@ -89,7 +89,7 @@ def _journal_path(path_value: str | os.PathLike[str]) -> Path:
         raise ValueError("journal_path_invalid")
     if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
         raise OSError("secure_journal_open_unsupported")
-    if os.open not in getattr(os, "supports_dir_fd", set()):
+    if os.open not in getattr(os, "supports_dir_fd", set()) or os.stat not in getattr(os, "supports_dir_fd", set()):
         raise OSError("secure_journal_open_unsupported")
     return path
 
