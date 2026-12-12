@@ -33,7 +33,7 @@ The implemented coordinator accepts one already-validated task and a mapping of 
 4. If an adapter is absent, report `adapter_unavailable`; do not infer a zero-size result.
 5. Verify the adapter result matches the configured provider, target ID, and threshold.
 6. Keep target results independent. The task is successful only when every target succeeds.
-7. Return a JSON-serializable run result. Persistent journaling and Notion reconciliation are not yet implemented.
+7. Return a JSON-serializable run result. The coordinator does not currently call the journal or report modules.
 
 An adapter exception is converted to a sanitized `adapter_error`. Non-success adapter results never retain a numeric size or threshold comparison.
 
@@ -58,13 +58,16 @@ The repository contains:
 - `src/hostvds_monitor/measure.py` — local no-follow directory measurement.
 - `src/hostvds_monitor/vps.py` — fixed-scope VPS adapter.
 - `src/hostvds_monitor/runner.py` — adapter-injected task coordinator.
-- `tests/` — synthetic unit tests.
+- `src/hostvds_monitor/journal.py` — append-only JSONL serialization and sanitized persistence helper.
+- `src/hostvds_monitor/report.py` — deterministic plain-text report formatter.
+- `docs/journal-and-reports.md` — journal/report behavior and boundaries.
+- `tests/` — synthetic unit tests, including journal and report tests.
 
 ## 7. Technology boundaries
 
-- Python: validation, measurement, and result coordination.
+- Python: validation, measurement, result coordination, journal serialization, and report formatting.
 - JSON: task definitions and configuration examples.
-- JSONL: planned append-only execution records; not implemented.
+- JSONL: append-only execution records. The library append function is implemented but is not wired into the coordinator or a CLI.
 - GitHub: source control and code review.
 - GitHub Actions: repository tests and quality checks only.
 
@@ -82,7 +85,11 @@ GitHub Actions must not execute commands on the VPS, expose an SSH endpoint, or 
 
 ## 9. Recovery and auditability
 
-Every future execution record should include task ID, UTC start/finish timestamps, outcome, checks attempted, measured values and threshold comparisons, and a sanitized error or skip reason. The journal is append-only during normal operation. Persistence, backups, retention, and recovery are not implemented by the current coordinator.
+The journal module validates run records, removes unknown/free-form fields, and appends one JSON object per line. It uses append-only file opening, rejects symbolic-link targets where `O_NOFOLLOW` is supported, checks that the target is a regular file, applies mode `0600`, and calls `fsync`. Parent directories are not created by the module.
+
+The report module formats validated records deterministically. It reports target outcomes independently, omits numeric measurements for non-success targets, excludes free-form adapter details, and escapes control characters in task IDs, labels, and error codes.
+
+These are library-level capabilities only. The coordinator does not yet invoke them. Backup, retention, recovery procedures, and live persistence on the VPS are not implemented.
 
 ## 10. Adapter design
 
@@ -100,12 +107,14 @@ Implemented in source and covered by synthetic tests:
 - Local no-follow directory measurement.
 - Fixed-scope VPS adapter for `/srv/temp-convert/`.
 - Adapter-injected task coordinator with disabled-task handling, explicit adapter selection, target-contract checks, sanitized failures, and JSON-serializable results.
+- Append-only JSONL journal helper with record sanitization and file safety checks.
+- Deterministic plain-text report formatter with control-character escaping.
 - GitHub Actions unit-test workflow with `contents: read` only.
 
 Not implemented:
 - Dropbox adapter or Dropbox authorization.
 - Live VPS or Dropbox measurements.
-- Deployment, local VPS runner, CLI, scheduling, or JSONL journal.
+- Deployment, local VPS runner, CLI, scheduling, or integration of the journal/report modules into an end-to-end execution flow.
 - Alerts, retention, or live state synchronization.
 
 The current CI does not connect to VPS or Dropbox. No live execution or server-side change is authorized by this implementation.
