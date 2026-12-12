@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from os import PathLike
 from typing import Any, Callable, Mapping
 
-from .config import ConfigError, validate_task_registry
+from .config import validate_task_registry
 from .workflow import TaskRunWorkflowResult, run_task_with_journal
 
 
