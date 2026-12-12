@@ -6,7 +6,12 @@ client is constructed and no network, OAuth, or credential path is exercised.
 import unittest
 
 from dropbox.exceptions import HttpError
-from dropbox.files import FileMetadata, FolderMetadata, ListFolderResult
+from dropbox.files import (
+    FileMetadata,
+    FolderMetadata,
+    FolderSharingInfo,
+    ListFolderResult,
+)
 
 from hostvds_monitor.dropbox import (
     DROPBOX_TARGET_PATH,
@@ -137,7 +142,10 @@ class DropboxSDKClientAdapterTests(unittest.TestCase):
     def test_shared_folder_boundary_is_failed_closed(self):
         client = FakeDropboxSDKClient([
             ListFolderResult(
-                entries=[FolderMetadata(name="shared")],
+                entries=[FolderMetadata(
+                    name="shared",
+                    sharing_info=FolderSharingInfo(shared_folder_id="shared-id"),
+                )],
                 cursor="cursor",
                 has_more=False,
             )
