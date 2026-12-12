@@ -115,14 +115,17 @@ def _open_parent_directory(path: Path) -> int:
         raise
 
 
-def _validate_journal_file(fd: int) -> None:
-    info = os.fstat(fd)
+def _validate_journal_stat(info: os.stat_result) -> None:
     if not stat.S_ISREG(info.st_mode):
         raise ValueError("journal_target_not_regular")
     if info.st_nlink != 1:
         raise ValueError("journal_hardlink_rejected")
     if info.st_uid != os.geteuid():
         raise ValueError("journal_owner_mismatch")
+
+
+def _validate_journal_file(fd: int) -> None:
+    _validate_journal_stat(os.fstat(fd))
 
 
 def validate_journal_path(journal_path: str | os.PathLike[str]) -> Path:
@@ -135,12 +138,14 @@ def validate_journal_path(journal_path: str | os.PathLike[str]) -> Path:
     path = _journal_path(journal_path)
     parent_fd = _open_parent_directory(path)
     try:
-        flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW
-        flags |= getattr(os, "O_CLOEXEC", 0)
         try:
-            fd = os.open(path.name, flags, dir_fd=parent_fd)
+            info = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
         except FileNotFoundError:
             return path
+        _validate_journal_stat(info)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+        flags |= getattr(os, "O_CLOEXEC", 0)
+        fd = os.open(path.name, flags, dir_fd=parent_fd)
         try:
             _validate_journal_file(fd)
         finally:
@@ -161,7 +166,13 @@ def append_run_record(journal_path: str | os.PathLike[str], record: Mapping[str,
     parent_fd = _open_parent_directory(path)
     fd = None
     try:
-        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+        try:
+            info = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            info = None
+        if info is not None:
+            _validate_journal_stat(info)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
         flags |= getattr(os, "O_CLOEXEC", 0)
         fd = os.open(path.name, flags, 0o600, dir_fd=parent_fd)
         _validate_journal_file(fd)
