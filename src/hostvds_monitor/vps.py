@@ -67,7 +67,7 @@ def measure_vps_directory(
 
     try:
         measured = measure(VPS_TARGET, allowed_root=VPS_TARGET.parent)
-    except (DirectoryMeasurementError, OSError) as exc:
+    except Exception as exc:
         error_code, details = _error_code(exc)
         return VPSMeasurementResult(
             provider="vps",
