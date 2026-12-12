@@ -55,25 +55,36 @@ The example registry remains disabled by default. The Dropbox adapter is not imp
 The repository contains:
 - `config/tasks.example.json` — disabled example registry.
 - `src/hostvds_monitor/config.py` — strict registry validation.
+- `src/hostvds_monitor/cli.py` and `__main__.py` — read-only CLI entry point.
 - `src/hostvds_monitor/measure.py` — local no-follow directory measurement.
 - `src/hostvds_monitor/vps.py` — fixed-scope VPS adapter.
 - `src/hostvds_monitor/runner.py` — adapter-injected task coordinator.
 - `src/hostvds_monitor/journal.py` — append-only JSONL serialization and sanitized persistence helper.
 - `src/hostvds_monitor/report.py` — deterministic plain-text report formatter.
 - `docs/journal-and-reports.md` — journal/report behavior and boundaries.
-- `tests/` — synthetic unit tests, including journal and report tests.
+- `tests/` — synthetic unit tests, including CLI tests.
 
-## 7. Technology boundaries
+## 7. CLI boundary
 
-- Python: validation, measurement, result coordination, journal serialization, and report formatting.
+The CLI exposes only three read-only subcommands:
+
+- `tasks` loads a registry and lists task metadata and targets.
+- `validate` loads and validates a registry.
+- `report` reads an existing run-record JSON file and prints a sanitized deterministic report.
+
+The CLI does not import/select adapters, call `run_task`, perform measurements, connect to VPS/Dropbox, write files, append to the journal, or schedule tasks. There is deliberately no task-execution subcommand.
+
+## 8. Technology boundaries
+
+- Python: validation, measurement, result coordination, journal serialization, report formatting, and read-only CLI.
 - JSON: task definitions and configuration examples.
-- JSONL: append-only execution records. The library append function is implemented but is not wired into the coordinator or a CLI.
+- JSONL: append-only execution records. The library append function is implemented but is not wired into the coordinator or CLI.
 - GitHub: source control and code review.
 - GitHub Actions: repository tests and quality checks only.
 
-GitHub Actions must not execute commands on the VPS, expose an SSH endpoint, or perform remote administration. The coordinator is not wired to a CLI, schedule, or live environment.
+GitHub Actions must not execute commands on the VPS, expose an SSH endpoint, or perform remote administration. The coordinator is not wired to a schedule or live environment.
 
-## 8. Security requirements
+## 9. Security requirements
 
 - Never commit passwords, API tokens, SSH private keys, cookies, or live credentials.
 - Do not request or print secrets in logs.
@@ -83,15 +94,15 @@ GitHub Actions must not execute commands on the VPS, expose an SSH endpoint, or 
 - Validate task inputs and paths before use; reject paths outside the task's declared scope.
 - Keep operational logs free of credentials and sensitive values.
 
-## 9. Recovery and auditability
+## 10. Recovery and auditability
 
 The journal module validates run records, removes unknown/free-form fields, and appends one JSON object per line. It uses append-only file opening, rejects symbolic-link targets where `O_NOFOLLOW` is supported, checks that the target is a regular file, applies mode `0600`, and calls `fsync`. Parent directories are not created by the module.
 
 The report module formats validated records deterministically. It reports target outcomes independently, omits numeric measurements for non-success targets, excludes free-form adapter details, and escapes control characters in task IDs, labels, and error codes.
 
-These are library-level capabilities only. The coordinator does not yet invoke them. Backup, retention, recovery procedures, and live persistence on the VPS are not implemented.
+These are library-level capabilities only. The coordinator and CLI do not currently invoke the journal. Backup, retention, recovery procedures, and live persistence on the VPS are not implemented.
 
-## 10. Adapter design
+## 11. Adapter design
 
 The separate VPS and Dropbox adapter design, common result contract, permission model, Dropbox metadata-only OAuth scope, pagination handling, mount-boundary policy, and approval gates are documented in `docs/adr/0001-read-only-adapters.md`.
 
@@ -100,7 +111,7 @@ The separate VPS and Dropbox adapter design, common result contract, permission 
 - The two measurements remain independent. Failed or incomplete scans must never be reported as zero or below threshold.
 - A future systemd timer is only a proposal; no scheduler is enabled.
 
-## 11. Implementation status
+## 12. Implementation status
 
 Implemented in source and covered by synthetic tests:
 - Strict registry validation with a maximum of three active tasks and exact approved provider/path pairs.
@@ -109,12 +120,13 @@ Implemented in source and covered by synthetic tests:
 - Adapter-injected task coordinator with disabled-task handling, explicit adapter selection, target-contract checks, sanitized failures, and JSON-serializable results.
 - Append-only JSONL journal helper with record sanitization and file safety checks.
 - Deterministic plain-text report formatter with control-character escaping.
+- Read-only CLI for task listing, registry validation, and rendering an existing run record.
 - GitHub Actions unit-test workflow with `contents: read` only.
 
 Not implemented:
 - Dropbox adapter or Dropbox authorization.
 - Live VPS or Dropbox measurements.
-- Deployment, local VPS runner, CLI, scheduling, or integration of the journal/report modules into an end-to-end execution flow.
+- Task-execution CLI, journal integration into the coordinator, deployment, local VPS runner, or scheduling.
 - Alerts, retention, or live state synchronization.
 
 The current CI does not connect to VPS or Dropbox. No live execution or server-side change is authorized by this implementation.
