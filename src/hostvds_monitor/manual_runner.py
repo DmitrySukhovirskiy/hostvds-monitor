@@ -60,15 +60,7 @@ def _validate_selected_task(registry: dict, task_id: str) -> None:
 
 
 def _validate_journal_destination(journal: str) -> Path:
-    path = Path(journal)
-    parent = path.parent
-    if not parent.exists() or not parent.is_dir() or parent.is_symlink():
-        raise ValueError("journal_parent_unavailable")
-    if path.is_symlink():
-        raise ValueError("journal_symlink_rejected")
-    if path.exists() and not stat.S_ISREG(path.stat(follow_symlinks=False).st_mode):
-        raise ValueError("journal_not_regular_file")
-    return path
+    return validate_journal_path(journal)
 
 
 def main(
