@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hostvds_monitor.journal import append_run_record, sanitize_run_record
+from hostvds_monitor.journal import append_run_record, sanitize_run_record, validate_journal_path
 
 
 RECORD = {
@@ -78,6 +78,59 @@ class JournalTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 append_run_record(link, RECORD)
             self.assertEqual(real.read_text(encoding="utf-8"), "keep\n")
+
+
+    def test_rejects_symlinked_parent_component(self):
+        if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+            self.skipTest("no-follow directory opens are unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            real_parent = root / "real"
+            real_parent.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(real_parent, target_is_directory=True)
+            with self.assertRaises(OSError):
+                validate_journal_path(alias / "history.jsonl")
+            with self.assertRaises(OSError):
+                append_run_record(alias / "history.jsonl", RECORD)
+            self.assertFalse((real_parent / "history.jsonl").exists())
+
+    def test_rejects_hardlinked_existing_journal(self):
+        if not hasattr(os, "link"):
+            self.skipTest("hard links are unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            journal = root / "history.jsonl"
+            other = root / "other.txt"
+            journal.write_text("keep\n", encoding="utf-8")
+            os.link(journal, other)
+            with self.assertRaises(ValueError):
+                validate_journal_path(journal)
+            with self.assertRaises(ValueError):
+                append_run_record(journal, RECORD)
+            self.assertEqual(other.read_text(encoding="utf-8"), "keep\n")
+
+    def test_rejects_group_or_other_writable_parent(self):
+        if not hasattr(os, "chmod") or not hasattr(os, "geteuid"):
+            self.skipTest("POSIX ownership/mode checks are unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            os.chmod(root, 0o777)
+            try:
+                with self.assertRaises(ValueError):
+                    validate_journal_path(root / "history.jsonl")
+            finally:
+                os.chmod(root, 0o700)
+
+    def test_rejects_relative_journal_path(self):
+        with self.assertRaises(ValueError):
+            validate_journal_path("history.jsonl")
+
+    def test_existing_journal_must_be_owned_regular_single_link_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.jsonl"
+            path.write_text("existing\n", encoding="utf-8")
+            self.assertEqual(validate_journal_path(path), path)
 
 
 if __name__ == "__main__":
