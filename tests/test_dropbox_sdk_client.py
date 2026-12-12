@@ -3,7 +3,10 @@
 Only in-memory fakes and generated SDK model objects are used. No Dropbox
 client is constructed and no network, OAuth, or credential path is exercised.
 """
+import inspect
 import unittest
+
+from dropbox.dropbox_client import Dropbox
 
 from dropbox.exceptions import HttpError
 from dropbox.files import (
@@ -43,6 +46,17 @@ class FakeDropboxSDKClient:
 
 
 class DropboxSDKClientAdapterTests(unittest.TestCase):
+    def test_pinned_sdk_exposes_expected_read_only_method_signatures(self):
+        list_parameters = inspect.signature(Dropbox.files_list_folder).parameters
+        continue_parameters = inspect.signature(
+            Dropbox.files_list_folder_continue
+        ).parameters
+
+        self.assertTrue({"path", "recursive", "include_mounted_folders"}.issubset(
+            list_parameters
+        ))
+        self.assertIn("cursor", continue_parameters)
+
     def test_initial_call_is_fixed_recursive_and_includes_mounts(self):
         client = FakeDropboxSDKClient([
             ListFolderResult(entries=[FileMetadata(name="one.bin", size=7)],
