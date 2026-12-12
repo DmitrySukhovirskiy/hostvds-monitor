@@ -2,7 +2,9 @@
 
 The caller chooses a trusted journal location. This module never creates parent
 directories, follows a journal symlink, truncates an existing file, or stores
-free-form adapter details.
+free-form adapter details. Parent directories are opened component-by-component
+with no-follow semantics; the final file is opened relative to that directory
+descriptor to avoid path-component substitution during the append.
 """
 from __future__ import annotations
 
@@ -79,23 +81,96 @@ def sanitize_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _journal_path(path_value: str | os.PathLike[str]) -> Path:
+    path = Path(path_value)
+    if not path.is_absolute():
+        raise ValueError("journal_path_must_be_absolute")
+    if ".." in path.parts or path.name in ("", ".", ".."):
+        raise ValueError("journal_path_invalid")
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise OSError("secure_journal_open_unsupported")
+    if os.open not in getattr(os, "supports_dir_fd", set()):
+        raise OSError("secure_journal_open_unsupported")
+    return path
+
+
+def _open_parent_directory(path: Path) -> int:
+    """Open every parent component without following any symlink."""
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory_flags |= getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(path.anchor, directory_flags)
+    try:
+        for component in path.parent.parts[1:]:
+            next_fd = os.open(component, directory_flags, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("journal_parent_not_directory")
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise ValueError("journal_parent_not_private")
+        return fd
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def _validate_journal_file(fd: int) -> None:
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("journal_target_not_regular")
+    if info.st_nlink != 1:
+        raise ValueError("journal_hardlink_rejected")
+    if info.st_uid != os.geteuid():
+        raise ValueError("journal_owner_mismatch")
+
+
+def validate_journal_path(journal_path: str | os.PathLike[str]) -> Path:
+    """Validate an explicit absolute journal path without creating anything.
+
+    All ancestor components must be real directories, not symlinks. The
+    immediate parent must belong to the effective user and not be group/other
+    writable. An existing journal must be an owned, single-link regular file.
+    """
+    path = _journal_path(journal_path)
+    parent_fd = _open_parent_directory(path)
+    try:
+        flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW
+        flags |= getattr(os, "O_CLOEXEC", 0)
+        try:
+            fd = os.open(path.name, flags, dir_fd=parent_fd)
+        except FileNotFoundError:
+            return path
+        try:
+            _validate_journal_file(fd)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent_fd)
+    return path
+
+
 def append_run_record(journal_path: str | os.PathLike[str], record: Mapping[str, Any]) -> None:
     """Append one sanitized JSON object as a single JSONL line; never overwrite."""
     clean = sanitize_run_record(record)
-    line = (json.dumps(clean, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
+    line = (json.dumps(clean, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\\n").encode("utf-8")
     if len(line) > 65536:
         raise ValueError("journal record exceeds 64 KiB")
-    path = Path(journal_path)
-    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
-    flags |= getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags, 0o600)
+
+    path = _journal_path(journal_path)
+    parent_fd = _open_parent_directory(path)
+    fd = None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError("journal target must be a regular file")
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+        flags |= getattr(os, "O_CLOEXEC", 0)
+        fd = os.open(path.name, flags, 0o600, dir_fd=parent_fd)
+        _validate_journal_file(fd)
         os.fchmod(fd, 0o600)
         written = os.write(fd, line)
         if written != len(line):
             raise OSError("incomplete journal append")
         os.fsync(fd)
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
+        os.close(parent_fd)
