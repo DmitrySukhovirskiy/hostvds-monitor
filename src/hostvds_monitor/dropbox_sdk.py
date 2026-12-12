@@ -115,10 +115,23 @@ def _union_is(value: Any, tag: str) -> bool:
 
 def _nested_error_values(error: Any) -> list[Any]:
     values = [error]
-    for field in ("error", "path", "reason"):
-        nested = _read(error, field)
-        if nested is not None and nested is not error:
-            values.append(nested)
+    for value in tuple(values):
+        for field in ("error", "path", "reason"):
+            nested = _read(value, field)
+            if nested is not None and nested is not value:
+                values.append(nested)
+
+        # Dropbox SDK generated unions store their active value behind a
+        # get_<tag>() method rather than a public field.
+        tag = _read(value, "_tag")
+        getter = getattr(value, f"get_{tag}", None) if isinstance(tag, str) else None
+        if callable(getter):
+            try:
+                nested = getter()
+            except Exception:
+                nested = None
+            if nested is not None and nested is not value:
+                values.append(nested)
     return values
 
 
