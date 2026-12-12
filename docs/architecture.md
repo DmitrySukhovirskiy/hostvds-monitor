@@ -71,9 +71,11 @@ hostvds-monitor/
 ├── src/
 │   └── hostvds_monitor/
 │       ├── __init__.py
-│       └── config.py
+│       ├── config.py
+│       └── measure.py
 ├── tests/
-│   └── test_config.py
+│   ├── test_config.py
+│   └── test_measure.py
 └── .github/
     └── workflows/
         └── tests.yml
@@ -120,8 +122,9 @@ Implemented and verified:
 
 - Example task registry in `config/tasks.example.json`; the sample task is disabled by default.
 - Strict JSON registry validation in `src/hostvds_monitor/config.py`. It checks required/unknown fields, types, unique IDs, the active-task limit, read-only operation flags, and exact approved provider/path pairs.
-- Synthetic unit tests in `tests/test_config.py`.
-- GitHub Actions workflow `.github/workflows/tests.yml`, restricted to repository tests with `contents: read`. Run 1 completed successfully.
+- Local read-only directory measurement in `src/hostvds_monitor/measure.py`. It uses directory file descriptors and no-follow opens, rejects paths outside the resolved allowed root, skips symlinks, and sums regular-file logical sizes only.
+- Synthetic unit tests in `tests/test_config.py` and `tests/test_measure.py`.
+- GitHub Actions workflow `.github/workflows/tests.yml`, restricted to repository tests with `contents: read`. The latest test run completed successfully with 18 tests.
 
 Not implemented:
 
@@ -129,4 +132,4 @@ Not implemented:
 - Task execution, scheduling, JSONL operational journal, or live state synchronization.
 - Any VPS connection, SSH integration, or remote command execution.
 
-Implement and test one small read-only capability at a time. Update this document and the Notion project record when an approved design decision changes.
+The directory measurement function is a local primitive only; it is not wired into the task registry or any remote adapter. Implement and test one small read-only capability at a time. Update this document and the Notion project record when an approved design decision changes.
