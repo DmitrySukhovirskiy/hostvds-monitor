@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "max_active_tasks": 3,
+  "execution_mode": "manual_review_required",
+  "tasks": [
+    {
+      "task_id": "VPS-DAILY-001",
+      "name": "Check temporary directory sizes",
+      "enabled": false,
+      "frequency": "daily",
+      "operation": "read_only",
+      "check_type": "directory_size",
+      "targets": [
+        {
+          "target_id": "vps-temp-convert",
+          "provider": "vps",
+          "path": "/srv/temp-convert/",
+          "threshold_bytes": 100000000
+        },
+        {
+          "target_id": "dropbox-tempfile-org",
+          "provider": "dropbox",
+          "path": "/TempFile.org",
+          "threshold_bytes": 100000000
+        }
+      ],
+      "on_threshold_exceeded": "report_only",
+      "allow_delete": false,
+      "allow_move": false,
+      "allow_modify": false
+    }
+  ]
+}
