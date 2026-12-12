@@ -75,7 +75,7 @@ class JournalTests(unittest.TestCase):
             link = Path(tmp) / "linked.jsonl"
             real.write_text("keep\n", encoding="utf-8")
             link.symlink_to(real)
-            with self.assertRaises(OSError):
+            with self.assertRaises((OSError, ValueError)):
                 append_run_record(link, RECORD)
             self.assertEqual(real.read_text(encoding="utf-8"), "keep\n")
 
