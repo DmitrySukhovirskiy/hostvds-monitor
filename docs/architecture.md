@@ -9,16 +9,16 @@ This document distinguishes implemented components from planned components. A co
 ## 2. Source of truth and state ownership
 
 - **Notion** is the primary source of truth for project decisions, task definitions, operating procedures, and human-readable status.
-- **The VPS** holds a protected secondary operational journal and the current machine-readable task state needed for recovery.
+- **The VPS** is the proposed future location for a local runner and protected secondary operational journal, subject to separate approval.
 - **GitHub** stores source code, documentation, tests, and version history. It must not store live server state or secrets.
 
-The VPS state directory is `/var/lib/task-state/`, with these subdirectories:
+The planned VPS state directory is `/var/lib/task-state/`, with these subdirectories:
 
 - `current/` — current task registry and current state.
 - `history/` — append-only execution history and results.
 - `backups/` — protected backups of task-state files.
 
-The directory tree is owned by `root:root` and has mode `0700`. Journal/state files are owned by `root:root` and have mode `0600`. Preserve these permissions when maintaining the state store.
+The existing server-side directory and file permissions are recorded in the project notes. Any future maintenance must preserve root-only access; no changes are authorized by this document.
 
 ## 3. Task model
 
@@ -65,7 +65,9 @@ hostvds-monitor/
 ├── README.md
 ├── docs/
 │   ├── architecture.md
-│   └── security.md
+│   ├── security.md
+│   └── adr/
+│       └── 0001-read-only-adapters.md
 ├── config/
 │   └── tasks.example.json
 ├── src/
@@ -116,7 +118,18 @@ Every execution record should include, at minimum:
 
 The journal is append-only during normal operation. Corrections should be recorded as new entries rather than silently rewriting past outcomes. Backups must remain inside the protected state directory.
 
-## 10. Implementation status
+## 10. Adapter design proposal
+
+The proposed separation of VPS and Dropbox read-only adapters, common result contract, permission model, Dropbox metadata-only OAuth scope, pagination handling, mount-boundary policy, and approval gates are documented in `docs/adr/0001-read-only-adapters.md`.
+
+Key proposal:
+
+- VPS measurement should run locally on the VPS under a dedicated unprivileged account, not through GitHub Actions or inbound SSH.
+- Dropbox measurement should use the Dropbox API metadata listing with read-only scope and cursor pagination.
+- The two measurements remain independent. Failed or incomplete scans must never be reported as zero or as below threshold.
+- A future systemd timer on the VPS is only a proposal; no scheduler is enabled.
+
+## 11. Implementation status
 
 Implemented and verified:
 
@@ -125,10 +138,13 @@ Implemented and verified:
 - Local read-only directory measurement in `src/hostvds_monitor/measure.py`. It uses directory file descriptors and no-follow opens, rejects paths outside the resolved allowed root, skips symlinks, and sums regular-file logical sizes only.
 - Synthetic unit tests in `tests/test_config.py` and `tests/test_measure.py`.
 - GitHub Actions workflow `.github/workflows/tests.yml`, restricted to repository tests with `contents: read`. The latest test run completed successfully with 18 tests.
+- Adapter architecture decision record: design proposal only; no live integration.
 
 Not implemented:
 
 - Actual measurement of VPS or Dropbox directories.
+- Dropbox app authorization, API token storage, or cloud traversal.
+- VPS adapter deployment or permissions review.
 - Task execution, scheduling, JSONL operational journal, or live state synchronization.
 - Any VPS connection, SSH integration, or remote command execution.
 
