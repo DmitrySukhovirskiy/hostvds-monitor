@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -218,15 +219,14 @@ class ManualRunnerTests(unittest.TestCase):
     def test_journal_failure_returns_nonzero(self):
         calls, stdout = [], io.StringIO()
         with tempfile.TemporaryDirectory() as directory:
-            config, _ = self._files(directory)
-            # A directory is not a valid regular-file journal destination.
-            journal = Path(directory)
-            with contextlib.redirect_stdout(stdout):
-                code = main(
-                    ["--config", str(config), "--task-id", "VPS-DAILY-001",
-                     "--journal", str(journal), "--confirm"],
-                    adapter_factory=self._factory(calls),
-                )
+            config, journal = self._files(directory)
+            with patch("hostvds_monitor.workflow.append_run_record", side_effect=OSError):
+                with contextlib.redirect_stdout(stdout):
+                    code = main(
+                        ["--config", str(config), "--task-id", "VPS-DAILY-001",
+                         "--journal", str(journal), "--confirm"],
+                        adapter_factory=self._factory(calls),
+                    )
             self.assertEqual(code, 1)
             self.assertIn("Journal: FAILED", stdout.getvalue())
 
