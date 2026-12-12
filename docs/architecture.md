@@ -4,7 +4,7 @@
 
 `hostvds-monitor` is a lightweight, security-first project for monitoring the VPS `server-r4ho75` and tracking a small set of approved recurring tasks. It is intended to reduce dependence on paid browser-automation runs.
 
-This document describes the intended architecture. A component is not considered implemented until it has been added, tested, and recorded in the project log.
+This document distinguishes implemented components from planned components. A component is not considered implemented until it has been added, tested, and recorded in the project log.
 
 ## 2. Source of truth and state ownership
 
@@ -58,20 +58,25 @@ Threshold: `100000000` bytes for each location separately.
 
 This check is read-only. It must report the measured size and whether the individual threshold is exceeded. It must not delete, move, rename, or modify files.
 
-## 6. Repository layout (intended)
+## 6. Repository layout
 
 ```text
 hostvds-monitor/
 ├── README.md
 ├── docs/
-│   └── architecture.md
+│   ├── architecture.md
+│   └── security.md
 ├── config/
 │   └── tasks.example.json
 ├── src/
 │   └── hostvds_monitor/
+│       ├── __init__.py
+│       └── config.py
 ├── tests/
+│   └── test_config.py
 └── .github/
     └── workflows/
+        └── tests.yml
 ```
 
 Only example configuration with placeholder values belongs in Git. Live task state remains on the VPS; project decisions and approved task definitions remain documented in Notion.
@@ -82,7 +87,7 @@ Only example configuration with placeholder values belongs in Git. Live task sta
 - JSON: task definitions and configuration examples.
 - JSONL: append-only execution records.
 - GitHub: source control and code review.
-- GitHub Actions: initially limited to linting, static checks, and automated tests.
+- GitHub Actions: repository-level automated tests and quality checks only.
 
 GitHub Actions must not execute arbitrary shell commands on the VPS, expose an SSH endpoint, or perform remote administration. Remote execution is out of scope until a separate design, threat review, and explicit approval exist.
 
@@ -111,4 +116,17 @@ The journal is append-only during normal operation. Corrections should be record
 
 ## 10. Implementation status
 
-This is a target design, not a claim that all components already exist. Implement and test one small read-only capability at a time. Update this document and the Notion project record when an approved design decision changes.
+Implemented and verified:
+
+- Example task registry in `config/tasks.example.json`; the sample task is disabled by default.
+- Strict JSON registry validation in `src/hostvds_monitor/config.py`. It checks required/unknown fields, types, unique IDs, the active-task limit, read-only operation flags, and exact approved provider/path pairs.
+- Synthetic unit tests in `tests/test_config.py`.
+- GitHub Actions workflow `.github/workflows/tests.yml`, restricted to repository tests with `contents: read`. Run 1 completed successfully.
+
+Not implemented:
+
+- Actual measurement of VPS or Dropbox directories.
+- Task execution, scheduling, JSONL operational journal, or live state synchronization.
+- Any VPS connection, SSH integration, or remote command execution.
+
+Implement and test one small read-only capability at a time. Update this document and the Notion project record when an approved design decision changes.
