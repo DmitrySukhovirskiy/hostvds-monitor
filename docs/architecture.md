@@ -131,7 +131,7 @@ Key proposal:
 
 ## 11. Implementation status
 
-Implemented and verified:
+Implemented and CI-validated on PR workflow run 12 (25 unit tests passed):
 
 - Example task registry in `config/tasks.example.json`; the sample task is disabled by default.
 - Strict JSON registry validation in `src/hostvds_monitor/config.py`. It checks required/unknown fields, types, unique IDs, the active-task limit, read-only operation flags, and exact approved provider/path pairs.
