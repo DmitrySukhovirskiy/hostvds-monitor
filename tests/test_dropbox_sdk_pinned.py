@@ -87,13 +87,13 @@ class PinnedDropboxSDKModelTests(unittest.TestCase):
     def test_generated_api_error_union_shapes(self):
         cursor_error = ApiError(
             "request-id",
-            ListFolderContinueError.reset(None),
+            ListFolderContinueError.reset,
             None,
             None,
         )
         missing_path_error = ApiError(
             "request-id",
-            ListFolderError.path(DropboxLookupError.not_found(None)),
+            ListFolderError.path(DropboxLookupError.not_found),
             None,
             None,
         )
