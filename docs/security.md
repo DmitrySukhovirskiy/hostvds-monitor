@@ -2,7 +2,7 @@
 
 ## 1. Scope and security posture
 
-`hostvds-monitor` is a security-first monitoring project for the VPS `server-r4ho75`. The initial implementation is read-only. This document defines requirements for source code, task configuration, logs, automation, and any future integration with the VPS.
+`hostvds-monitor` is a security-first monitoring project for the VPS `server-r4ho75`. The current Python component validates configuration only; it does not execute monitoring tasks. This document defines requirements for source code, task configuration, logs, automation, and any future integration with the VPS.
 
 The repository is public. Treat every committed file as publicly readable. Do not rely on repository visibility as a security boundary.
 
@@ -55,17 +55,19 @@ A monitoring check must report observations without attempting automatic remedia
 - Do not interpret task data as executable code or shell syntax.
 - Reject unknown task types and unexpected configuration fields rather than guessing their meaning.
 
-The initial task `VPS-DAILY-001` measures the sizes of `/srv/temp-convert/` on the VPS and `/TempFile.org` in Dropbox independently. Its threshold is 100,000,000 bytes per location. It must not change either location.
+The initial task `VPS-DAILY-001` is intended to measure the sizes of `/srv/temp-convert/` on the VPS and `/TempFile.org` in Dropbox independently. Its threshold is 100,000,000 bytes per location. It must not change either location.
+
+The current validator accepts only the explicitly approved provider/path pairs and rejects unknown fields. This is input validation, not proof that the eventual filesystem or cloud-storage adapter is safe; those adapters require separate design and tests.
 
 ## 6. GitHub Actions and CI
 
-Initially, GitHub Actions may be used only for repository-level quality checks, such as:
+GitHub Actions is currently used only for repository-level unit tests:
 
-- Running automated tests against test fixtures.
-- Static analysis and formatting checks.
-- Validating example JSON configuration.
-
-Workflows must not connect to the VPS, retrieve live credentials, execute remote commands, or perform administrative actions. Do not introduce workflow secrets for VPS access.
+- The workflow has `contents: read` permission.
+- It runs tests against synthetic fixtures.
+- It does not connect to the VPS or Dropbox.
+- It does not retrieve live credentials, execute remote commands, or perform administrative actions.
+- No workflow secrets for VPS access are configured or required.
 
 Treat pull-request content, issue text, commit messages, and workflow inputs as untrusted data. Do not interpolate untrusted values into shell commands.
 
@@ -98,4 +100,4 @@ Do not publish exploitable details, credentials, or private server data in publi
 
 ## 10. Current implementation boundary
 
-This policy describes required safeguards; it does not claim that every control has already been implemented or tested. The current project stage is documentation and the preparation of minimal read-only checks. Any expansion of privileges or scope must be documented and approved before implementation.
+The current implementation is limited to parsing and validating the task registry, with synthetic unit tests executed by repository-only GitHub Actions. It does not measure live directories, access VPS/Dropbox, schedule tasks, or change any files or services. Any expansion of privileges or scope must be documented and approved before implementation.
