@@ -153,7 +153,7 @@ def validate_journal_path(journal_path: str | os.PathLike[str]) -> Path:
 def append_run_record(journal_path: str | os.PathLike[str], record: Mapping[str, Any]) -> None:
     """Append one sanitized JSON object as a single JSONL line; never overwrite."""
     clean = sanitize_run_record(record)
-    line = (json.dumps(clean, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\\n").encode("utf-8")
+    line = (json.dumps(clean, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
     if len(line) > 65536:
         raise ValueError("journal record exceeds 64 KiB")
 
