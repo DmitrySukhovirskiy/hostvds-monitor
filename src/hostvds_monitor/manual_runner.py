@@ -7,14 +7,13 @@ register a console script or alter the existing read-only CLI.
 from __future__ import annotations
 
 import argparse
-import os
-import stat
 import sys
 from pathlib import Path
 from typing import Callable, Sequence
 
 from .composition import ProviderAdapters, TaskSelectionError, run_selected_task_with_journal
 from .config import ConfigError, load_task_registry
+from .journal import validate_journal_path
 
 
 _APPROVED_TASK_ID = "VPS-DAILY-001"
