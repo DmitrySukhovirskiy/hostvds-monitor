@@ -133,5 +133,17 @@ class JournalTests(unittest.TestCase):
             self.assertEqual(validate_journal_path(path), path)
 
 
+    def test_rejects_fifo_journal_without_opening_it_for_blocking_write(self):
+        if not hasattr(os, "mkfifo") or not hasattr(os, "O_NONBLOCK"):
+            self.skipTest("FIFO and nonblocking open are unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.jsonl"
+            os.mkfifo(path)
+            with self.assertRaises(ValueError):
+                validate_journal_path(path)
+            with self.assertRaises(ValueError):
+                append_run_record(path, RECORD)
+
+
 if __name__ == "__main__":
     unittest.main()
