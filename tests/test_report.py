@@ -43,6 +43,21 @@ class ReportTests(unittest.TestCase):
         report = format_run_report(record)
         self.assertNotIn("secret-token", report)
 
+    def test_control_characters_cannot_inject_report_lines(self):
+        record = {
+            **RECORD,
+            "task_id": "task-1\\nStatus: SUCCESS",
+            "target_results": [{
+                **RECORD["target_results"][1],
+                "target_label": "/TempFile.org\\n- forged: SUCCESS",
+                "error_code": "bad\\nTotal bytes: 0",
+            }],
+        }
+        report = format_run_report(record)
+        self.assertNotIn("\\n- forged: SUCCESS", report)
+        self.assertNotIn("\\nStatus: SUCCESS", report)
+        self.assertIn("\\\\u000a", report)
+
 
 if __name__ == "__main__":
     unittest.main()
