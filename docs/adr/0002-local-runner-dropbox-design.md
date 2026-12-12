@@ -1,0 +1,131 @@
+# ADR-0002: Local runner and read-only Dropbox integration
+
+- Status: Proposed design; implementation and all live access require separate approval.
+- Date: 2026-12-13 (UTC+3)
+- Scope: architecture and threat model only. No credentials, Dropbox app, VPS connection, deployment, live scan, or scheduler is created by this ADR.
+
+## 1. Context and current baseline
+
+The repository currently has:
+
+- Strict task-registry validation with at most three active tasks and exact approved provider/path pairs.
+- A no-follow local directory measurement primitive and a fixed-scope VPS adapter for `/srv/temp-convert/`.
+- An adapter-injected coordinator that never discovers adapters automatically.
+- `run_task_with_journal`, which accepts one already-validated task, explicit adapters, and an exact journal path; it produces a report and appends a sanitized JSONL record.
+- A read-only CLI. It has no task execution command.
+- Synthetic tests only. GitHub Actions has no VPS or Dropbox credentials and must remain repository-only CI.
+
+The first approved task remains `VPS-DAILY-001`: independently measure VPS `/srv/temp-convert/` and Dropbox `/TempFile.org`, each against 100,000,000 bytes. Both targets must succeed for the overall task to be successful.
+
+## 2. Decision principles
+
+1. Keep all provider access local to the VPS runner process. GitHub Actions must never connect to the VPS or Dropbox.
+2. Start with an explicitly invoked, one-shot manual runner. No timer, daemon, automatic retry, remediation, or unattended execution in the first implementation.
+3. Preserve the existing read-only CLI. A future execution entry point must be a separate, explicit interface and must not be added until its threat review and approval gates are complete.
+4. Validate the entire registry before any adapter is called. Run only one named, enabled task from that validated registry.
+5. Supply adapters explicitly from a fixed application composition root. Never import a module, resolve a class, or execute a command based on task JSON.
+6. Keep VPS and Dropbox results independent. Missing, denied, interrupted, or partial scans are failures/incomplete results, never zero.
+7. No write, delete, move, rename, download, upload, sharing change, or remediation API is part of monitoring.
+8. Do not change the existing VPS users, groups, ACLs, firewall, services, packages, certificates, or protected state directory as an implicit part of implementation.
+
+## 3. Proposed local runner lifecycle
+
+The future one-shot runner should follow this sequence:
+
+1. Load a registry from a fixed, administrator-selected local path and validate it with the existing strict validator.
+2. Require an explicit task ID argument. Reject unknown, disabled, or ambiguous task IDs. Do not run every enabled task implicitly.
+3. Re-check the task contract and enforce the existing maximum of three active tasks.
+4. Construct the exact approved adapter map in code. The task file cannot select Python modules, executable paths, shell commands, credentials, or arbitrary filesystem paths.
+5. Run the existing workflow for that single task with an explicit journal path.
+6. Print the sanitized report and a separate persistence status. Exit non-zero if any target fails/is incomplete or if journal persistence fails; never disguise a journal failure as a successful audit.
+7. Close API clients and release resources. Do not retry automatically.
+8. Require a human to inspect the report. Threshold exceedance is report-only and must not trigger cleanup.
+
+The first version should be a manually invoked one-shot process. Scheduling is a separate future decision and is not included in this design approval.
+
+## 4. VPS adapter and operating identity
+
+- The VPS adapter runs locally on the VPS; it must not use SSH, shell subprocesses, or remote command execution.
+- It measures only the fixed path `/srv/temp-convert/` with the existing no-follow walker. Task input cannot override the path.
+- The process should use a dedicated unprivileged service identity (the existing `dc-agent` account is a candidate, not an approved assumption).
+- Before deployment, perform a read-only permission check as that exact identity. If it cannot traverse/read the approved directory, return `permission_denied`. Do not use sudo, broaden permissions, change ownership/groups/ACLs, or fall back to root.
+- The runner must not modify the monitored directory or its contents.
+- The existing `/var/lib/task-state/` directory is root-owned with mode 0700 and its files are root-owned with mode 0600. Do not relax or repurpose these protections.
+- The journal path must be designed separately. Preferred option for a least-privilege runner is a dedicated state directory provisioned for the runner identity with restrictive ownership/modes (for example, a new `/var/lib/hostvds-monitor/` directory owned by the runner, mode 0700, journal file mode 0600). Creating it is a separate server change requiring explicit approval. Do not write to the existing root-only directory as an unprivileged account and do not silently change its permissions.
+- No deployment, user/group change, package installation, systemd unit, or directory provisioning is authorized by this document.
+
+## 5. Dropbox adapter contract
+
+### API behavior
+
+- Use the official Dropbox API through a maintained SDK or a small, isolated API client. Pin and review any new dependency before adoption.
+- Use metadata listing only. Request the narrowest applicable OAuth scope, `files.metadata.read`; do not request `files.content.read`, write, sharing, account-management, or team-management scopes.
+- Do not download file contents. For each file entry, use its server-reported byte size. Folder entries contribute no bytes.
+- Resolve the configured `/TempFile.org` folder explicitly before traversal. Confirm the authenticated Dropbox account and the exact folder identity during setup; a same-named folder elsewhere is not interchangeable.
+- Traverse recursively with Dropbox `list_folder` and consume every `list_folder/continue` cursor until `has_more` is false. Do not report a complete total until all pages have been consumed.
+- Detect cursor/API failures, rate limits, expired or revoked authorization, permission errors, missing folder, and unsupported namespace/mount entries. Return a stable sanitized error category and no total for incomplete scans.
+- Do not cross shared-folder or mounted-folder boundaries in the first version. If the target contains such an entry, report an explicit unsupported/incomplete result rather than silently omitting it or traversing outside the agreed folder.
+- Do not follow deleted entries. Do not use download, upload, delete, move, copy, create-folder, sharing, or link-management endpoints.
+- If the API does not provide enough metadata to calculate a trustworthy total, fail closed. Never substitute zero.
+
+### Dropbox authorization and account boundary
+
+Dropbox App Folder access cannot automatically be assumed to expose an existing account-root folder named `/TempFile.org`. Before creating an app or authorizing it, confirm whether the intended folder is in the user's personal Dropbox root, a shared folder, or an app folder.
+
+If access to the existing root-level folder requires a Full Dropbox app, constrain API OAuth scopes to metadata-read only, document the broader app access type as a residual risk, and obtain explicit approval. Do not move or copy user files to make an App Folder design work. Prefer a narrower supported shared-folder authorization if it can meet the exact target requirement without crossing namespace boundaries.
+
+OAuth authorization must be performed by the user through Dropbox's official consent flow. Store the resulting refresh credential only on the VPS in a dedicated protected credential location accessible to the runner identity; never place it in Git, Notion, task JSON, chat, shell history, reports, or logs. Do not create the app, request consent, or store credentials as part of this design stage.
+
+## 6. Common measurement semantics
+
+For each target independently, return:
+
+- provider and stable target ID;
+- approved target label;
+- status (`success`, `failed`, or `incomplete`);
+- UTC measurement timestamp;
+- total bytes and threshold comparison only after a complete successful scan;
+- counts where meaningful;
+- a stable sanitized error code for failure/incomplete states.
+
+The threshold remains strictly greater than 100,000,000 bytes; exactly 100,000,000 bytes is not an exceedance. A failed/incomplete scan has `total_bytes=null` and `threshold_exceeded=null`. Do not leak raw API responses, paths outside the approved label, account identifiers, access tokens, or exception messages into reports or the journal.
+
+## 7. Journal, reports, and recovery
+
+- Reuse the current workflow and append-only JSONL helper after reviewing their contracts against the runner's chosen journal directory.
+- Keep task outcome and journal persistence outcome separate. If the append fails, report `journal_status=failed`; do not claim the run was durably recorded.
+- Do not automatically retry a measurement after an uncertain interruption; a human should decide whether a new run is appropriate.
+- Backup, retention, rotation, and recovery policy require a separate design. Never truncate or overwrite the append-only journal.
+- Do not put OAuth tokens, API response bodies, filenames, or unnecessary personal metadata into the journal.
+
+## 8. Proposed implementation sequence
+
+Each step should be a small reviewed pull request with synthetic tests:
+
+1. Define and test the Dropbox adapter result contract and error mapping using fake API pages only.
+2. Implement recursive pagination and byte aggregation against a fake Dropbox client; test multi-page traversal, empty folders, denied/missing folder, expired token, rate limiting, cursor interruption, unsupported mounts, and no-content-download behavior.
+3. Add a fixed composition layer that constructs only the approved VPS and Dropbox adapters; no dynamic imports or task-controlled code paths.
+4. Add a separate one-shot manual runner entry point only after reviewing CLI separation, explicit task selection, exit codes, and confirmation behavior. Keep the existing read-only commands unchanged.
+5. Add an end-to-end synthetic test proving independent target results, no false zero, sanitized journal persistence, and report behavior.
+6. Conduct a threat review and request separate approval before any VPS permission check beyond already-authorized read-only inspection, credential setup, deployment, or live scan.
+
+Do not combine these steps into one large change. Do not enable scheduling in these implementation PRs.
+
+## 9. Approval gates before any live operation
+
+The following are distinct approvals; approval of this ADR is not approval of any of them:
+
+- Confirm the exact Dropbox account and folder identity for `/TempFile.org`.
+- Approve the Dropbox app access type and metadata-only OAuth scopes after explaining residual access.
+- Approve the credential storage location and user authorization flow.
+- Approve a read-only permission check for the chosen VPS service identity against `/srv/temp-convert/`.
+- Approve creation of a dedicated runner state directory and any service identity changes, if needed.
+- Approve installation/deployment of code or dependencies on the VPS.
+- Approve a first live read-only run for the named task.
+- Approve any scheduler/timer separately, including timezone, frequency, overlap prevention, logging, and failure notification policy.
+
+Until each relevant gate is explicitly approved, remain in GitHub-only design and synthetic testing.
+
+## 10. Explicit non-goals
+
+This ADR does not authorize or implement: VPS/Dropbox connections, OAuth app creation or consent, credential storage, SSH setup, server package installation, users/groups/ACL changes, state-directory creation or permission changes, systemd services/timers, live folder traversal, monitoring execution, alerts, or any data mutation.
