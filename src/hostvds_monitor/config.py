@@ -108,8 +108,11 @@ def validate_task_registry(data: Any) -> dict[str, Any]:
             if target_id in seen_target_ids:
                 raise ConfigError(f"duplicate target_id in {where}: {target_id}")
             seen_target_ids.add(target_id)
-            pair = (target["provider"], target["path"])
-            if pair not in _ALLOWED_TARGETS:
+
+            provider, path = target["provider"], target["path"]
+            if not isinstance(provider, str) or not isinstance(path, str):
+                raise ConfigError(f"{target_where}.provider and path must be strings")
+            if (provider, path) not in _ALLOWED_TARGETS:
                 raise ConfigError(f"{target_where}: provider/path pair is not approved")
             threshold = target["threshold_bytes"]
             if type(threshold) is not int or threshold <= 0:
