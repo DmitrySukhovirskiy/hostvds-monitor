@@ -7,14 +7,13 @@ register a console script or alter the existing read-only CLI.
 from __future__ import annotations
 
 import argparse
-import os
-import stat
 import sys
 from pathlib import Path
 from typing import Callable, Sequence
 
 from .composition import ProviderAdapters, TaskSelectionError, run_selected_task_with_journal
 from .config import ConfigError, load_task_registry
+from .journal import validate_journal_path
 
 
 _APPROVED_TASK_ID = "VPS-DAILY-001"
@@ -60,15 +59,7 @@ def _validate_selected_task(registry: dict, task_id: str) -> None:
 
 
 def _validate_journal_destination(journal: str) -> Path:
-    path = Path(journal)
-    parent = path.parent
-    if not parent.exists() or not parent.is_dir() or parent.is_symlink():
-        raise ValueError("journal_parent_unavailable")
-    if path.is_symlink():
-        raise ValueError("journal_symlink_rejected")
-    if path.exists() and not stat.S_ISREG(path.stat(follow_symlinks=False).st_mode):
-        raise ValueError("journal_not_regular_file")
-    return path
+    return validate_journal_path(journal)
 
 
 def main(
