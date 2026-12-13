@@ -50,6 +50,14 @@ class DropboxCredentialsTests(unittest.TestCase):
         os.chmod(self.path, 0o640)
         self.assert_code("credentials_file_unsafe", lambda: load_dropbox_credentials(self.path))
 
+    def test_rejects_owner_executable_mode(self) -> None:
+        os.chmod(self.path, 0o700)
+        self.assert_code("credentials_file_unsafe", lambda: load_dropbox_credentials(self.path))
+
+    def test_rejects_group_writable_parent(self) -> None:
+        os.chmod(self.root, 0o770)
+        self.assert_code("credentials_parent_unsafe", lambda: load_dropbox_credentials(self.path))
+
     def test_rejects_symlink_target(self) -> None:
         link = self.root / "link.json"
         link.symlink_to(self.path)
@@ -105,6 +113,12 @@ class DropboxCredentialsTests(unittest.TestCase):
                 "app_secret": "test-app-secret",
             },
         )
+
+    def test_constructs_pinned_sdk_client_without_api_request(self) -> None:
+        from dropbox import Dropbox
+
+        client = create_dropbox_sdk_client(self.path)
+        self.assertIsInstance(client, Dropbox)
 
     def test_client_factory_failure_is_sanitized(self) -> None:
         def factory(**kwargs):
