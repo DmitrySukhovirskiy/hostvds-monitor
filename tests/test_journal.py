@@ -144,6 +144,61 @@ class JournalTests(unittest.TestCase):
                 os.chmod(root, 0o700)
 
 
+    def test_success_target_requires_complete_measurement_contract(self):
+        target = RECORD["target_results"][0]
+        required = (
+            "measured_at_utc", "total_bytes", "files_count",
+            "directories_count", "skipped_symlinks", "threshold_bytes",
+            "threshold_exceeded",
+        )
+        for field in required:
+            with self.subTest(missing=field):
+                incomplete = {key: value for key, value in target.items() if key != field}
+                bad = {**RECORD, "target_results": [incomplete]}
+                with self.assertRaises(ValueError):
+                    sanitize_run_record(bad)
+
+    def test_success_target_rejects_invalid_measurement_values(self):
+        invalid_cases = (
+            ("measured_at_utc", "2026-12-13T00:00:01+03:00"),
+            ("total_bytes", True),
+            ("files_count", -1),
+            ("directories_count", False),
+            ("skipped_symlinks", -1),
+            ("threshold_bytes", 0),
+            ("threshold_bytes", True),
+            ("threshold_exceeded", 0),
+            ("error_code", "measurement_failed"),
+        )
+        for field, value in invalid_cases:
+            with self.subTest(field=field, value=value):
+                bad_target = {**RECORD["target_results"][0], field: value}
+                bad = {**RECORD, "target_results": [bad_target]}
+                with self.assertRaises(ValueError):
+                    sanitize_run_record(bad)
+
+    def test_success_target_rejects_inconsistent_threshold_flag(self):
+        for total_bytes, threshold, exceeded in (
+            (100, 100, True),
+            (101, 100, False),
+        ):
+            with self.subTest(total=total_bytes, threshold=threshold, exceeded=exceeded):
+                target = {
+                    **RECORD["target_results"][0],
+                    "total_bytes": total_bytes,
+                    "threshold_bytes": threshold,
+                    "threshold_exceeded": exceeded,
+                }
+                with self.assertRaises(ValueError):
+                    sanitize_run_record({**RECORD, "target_results": [target]})
+
+    def test_success_target_requires_provider_and_target_id(self):
+        for field in ("provider", "target_id"):
+            with self.subTest(field=field):
+                target = {**RECORD["target_results"][0], field: ""}
+                with self.assertRaises(ValueError):
+                    sanitize_run_record({**RECORD, "target_results": [target]})
+
     def test_rejects_non_boolean_threshold_exceeded(self):
         for invalid in (0, 1, "false"):
             with self.subTest(value=invalid):
