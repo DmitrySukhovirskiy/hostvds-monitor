@@ -22,12 +22,14 @@ _APPROVED_TARGETS = (
     ("vps", "vps-temp-convert", "/srv/temp-convert/"),
     ("dropbox", "dropbox-tempfile-org", "/TempFile.org"),
 )
+_RUNNER_OPTIONS = frozenset({"--config", "--task-id", "--journal", "--confirm"})
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hostvds-monitor-manual",
         description="One explicitly confirmed, one-shot read-only monitoring task.",
+        allow_abbrev=False,
     )
     parser.add_argument("--config", required=True, help="explicit task registry JSON path")
     parser.add_argument("--task-id", required=True, help="exact task identifier")
@@ -38,6 +40,20 @@ def _parser() -> argparse.ArgumentParser:
         help="required acknowledgement to execute this one named task once",
     )
     return parser
+
+
+def _has_duplicate_options(argv: Sequence[str]) -> bool:
+    """Reject repeated runner options instead of silently taking the last value."""
+    seen: set[str] = set()
+    for token in argv:
+        if not token.startswith("--"):
+            continue
+        option = token.partition("=")[0]
+        if option in _RUNNER_OPTIONS:
+            if option in seen:
+                return True
+            seen.add(option)
+    return False
 
 
 def _validate_selected_task(registry: dict, task_id: str) -> None:
@@ -73,7 +89,12 @@ def main(
     Callers must supply the fixed, reviewed adapters; no CLI executable or
     production adapter factory is registered by this module.
     """
-    args = _parser().parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if _has_duplicate_options(raw_argv):
+        print("Error: duplicate_option", file=sys.stderr)
+        return 2
+
+    args = _parser().parse_args(raw_argv)
     if not args.confirm:
         print("Error: explicit_confirmation_required", file=sys.stderr)
         return 2
