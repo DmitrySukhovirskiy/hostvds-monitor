@@ -47,6 +47,7 @@ def _append_fragmented_records(journal_path, worker_id, record_count, barrier):
             record = {
                 **RECORD,
                 "task_id": f"worker-{worker_id}-{index}",
+                "status": "failed",
                 "target_results": [],
             }
             append_run_record(journal_path, record)
