@@ -1,1 +1,1 @@
-dropbox==12.2.5
+# Dropbox SDK is pinned as a runtime dependency in pyproject.toml.
