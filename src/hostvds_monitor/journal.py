@@ -8,6 +8,7 @@ descriptor to avoid path-component substitution during the append.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import stat
@@ -41,7 +42,7 @@ def sanitize_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("run record has an invalid shape")
     if not isinstance(record["task_id"], str) or not record["task_id"] or len(record["task_id"]) > 128:
         raise ValueError("invalid task_id")
-    if record["status"] not in _STATUSES:
+    if not isinstance(record["status"], str) or record["status"] not in _STATUSES:
         raise ValueError("invalid run status")
     if not _valid_timestamp(record["started_at_utc"]) or not _valid_timestamp(record["finished_at_utc"]):
         raise ValueError("timestamps must be ISO-8601 UTC strings ending in Z")
@@ -53,7 +54,7 @@ def sanitize_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(target, Mapping):
             raise ValueError("target result must be an object")
         clean = {key: target.get(key) for key in _TARGET_KEYS if key in target}
-        if clean.get("status") not in _TARGET_STATUSES:
+        if not isinstance(clean.get("status"), str) or clean["status"] not in _TARGET_STATUSES:
             raise ValueError("invalid target status")
         for key in ("provider", "target_id", "target_label", "error_code"):
             value = clean.get(key)
@@ -63,7 +64,7 @@ def sanitize_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
             value = clean.get(key)
             if value is not None and (type(value) is not int or value < 0):
                 raise ValueError(f"invalid {key}")
-        if clean.get("threshold_exceeded") not in (True, False, None):
+        if clean.get("threshold_exceeded") is not None and type(clean["threshold_exceeded"]) is not bool:
             raise ValueError("invalid threshold_exceeded")
         if clean["status"] != "success":
             clean["total_bytes"] = None
@@ -177,10 +178,34 @@ def append_run_record(journal_path: str | os.PathLike[str], record: Mapping[str,
         fd = os.open(path.name, flags, 0o600, dir_fd=parent_fd)
         _validate_journal_file(fd)
         os.fchmod(fd, 0o600)
-        written = os.write(fd, line)
-        if written != len(line):
-            raise OSError("incomplete journal append")
-        os.fsync(fd)
+        # Serialize cooperating writers so a short write can be completed
+        # without another process interleaving bytes into the same JSONL line.
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        original_size = os.fstat(fd).st_size
+        view = memoryview(line)
+        try:
+            while view:
+                written = os.write(fd, view)
+                if written <= 0:
+                    raise OSError("journal append made no progress")
+                view = view[written:]
+            os.fsync(fd)
+        except BaseException as append_error:
+            # Best-effort rollback keeps a failed append from leaving a
+            # truncated JSON fragment at the end of the journal. If rollback
+            # itself fails, preserve the original append error and make the
+            # uncertain journal state explicit to the caller.
+            try:
+                os.ftruncate(fd, original_size)
+                os.fsync(fd)
+            except OSError as rollback_error:
+                append_error.add_note(
+                    "journal rollback failed; contents may be inconsistent "
+                    f"(rollback error: {rollback_error!r})"
+                )
+            raise
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         if fd is not None:
             os.close(fd)
