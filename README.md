@@ -42,14 +42,23 @@
 ```text
 hostvds-monitor/
 ├── README.md
+├── requirements-test.txt
 ├── docs/
 │   ├── architecture.md
 │   ├── security.md
 │   ├── vps-adapter.md
 │   ├── task-runner.md
 │   ├── journal-and-reports.md
+│   ├── journal-path-security.md
+│   ├── manual-runner-approval-contract.md
+│   ├── fixed-task-composition.md
+│   ├── dropbox-adapter-contract.md
+│   ├── dropbox-sdk-normalization.md
+│   ├── dropbox-sdk-client-adapter.md
+│   ├── dropbox-sdk-pinned-compatibility.md
 │   └── adr/
-│       └── 0001-read-only-adapters.md
+│       ├── 0001-read-only-adapters.md
+│       └── 0002-local-runner-dropbox-design.md
 ├── config/
 │   └── tasks.example.json
 ├── src/
