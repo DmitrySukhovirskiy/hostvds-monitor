@@ -318,15 +318,26 @@ def main(
         ):
             raise DropboxProvisioningError("oauth_input_invalid")
 
+        output(
+            "Before continuing, independently verify the approved Dropbox "
+            "account, the exact /TempFile.org folder identity and location, "
+            "and the approved Dropbox app access type. Do not assume a personal "
+            "account, App Folder, or Full Dropbox access."
+        )
+        approval = input_fn(
+            "Type exactly 'CONFIRM DROPBOX ACCOUNT, FOLDER AND ACCESS TYPE' "
+            "only if all three details are verified and approved: "
+        )
+        if approval != "CONFIRM DROPBOX ACCOUNT, FOLDER AND ACCESS TYPE":
+            raise DropboxProvisioningError("dropbox_scope_not_confirmed")
+
         url = _authorization_url(app_key)
         output("Open this Dropbox authorization URL in your browser:")
         output(url)
         output(
-            "Before authorizing, independently verify that this is the approved "
-            "Dropbox account and the exact /TempFile.org folder. Confirm its "
-            "location and the approved app access type; do not assume a personal "
-            "account, App Folder, or Full Dropbox access. Stop if any detail is "
-            "unconfirmed. Only then approve the requested read-only scopes."
+            "The requested OAuth scopes are read-only metadata and account info. "
+            "Review the Dropbox consent screen and stop if the app identity, "
+            "account, or access scope differs from the separately approved setup."
         )
         authorization_code = secret_input("Dropbox authorization code (input hidden): ")
         refresh_token = _exchange_authorization_code(
