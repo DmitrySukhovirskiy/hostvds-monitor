@@ -87,6 +87,16 @@ class ValidateRegistryTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             validate_task_registry(data)
 
+    def test_rejects_duplicate_physical_target_with_different_ids(self):
+        data = copy.deepcopy(VALID)
+        duplicate = {
+            **data["tasks"][0]["targets"][0],
+            "target_id": "vps-temp-convert-alias",
+        }
+        data["tasks"][0]["targets"].append(duplicate)
+        with self.assertRaisesRegex(ConfigError, "duplicate provider/path target"):
+            validate_task_registry(data)
+
     def test_loads_valid_json_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tasks.json"
