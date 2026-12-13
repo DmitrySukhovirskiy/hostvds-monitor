@@ -120,6 +120,11 @@ def main(
     except (TaskSelectionError, ValueError, TypeError, OSError):
         print("Error: preflight_or_runner_failure", file=sys.stderr)
         return 2
+    except Exception:
+        # Adapter construction and unexpected runner failures may contain
+        # credentials or provider details. Never expose their messages/tracebacks.
+        print("Error: preflight_or_runner_failure", file=sys.stderr)
+        return 2
 
     print(result.report_text)
     print(f"Journal: {result.journal_status.upper()}")
