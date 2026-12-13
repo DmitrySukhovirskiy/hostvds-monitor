@@ -242,6 +242,30 @@ class ManualRunnerTests(unittest.TestCase):
             self.assertIsNone(record["target_results"][0]["total_bytes"])
             self.assertIsNone(record["target_results"][0]["threshold_exceeded"])
 
+    def test_adapter_factory_exception_is_sanitized_and_does_not_write_journal(self):
+        calls, stderr = [], io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            config, journal = self._files(directory)
+
+            def broken_factory():
+                calls.append("factory")
+                raise RuntimeError("sensitive provider token must not be printed")
+
+            with contextlib.redirect_stderr(stderr):
+                code = main(
+                    ["--config", str(config), "--task-id", "VPS-DAILY-001",
+                     "--journal", str(journal), "--confirm"],
+                    adapter_factory=broken_factory,
+                )
+
+            self.assertEqual(code, 2)
+            self.assertEqual(calls, ["factory"])
+            self.assertFalse(journal.exists())
+
+        self.assertIn("preflight_or_runner_failure", stderr.getvalue())
+        self.assertNotIn("sensitive provider token", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_journal_failure_returns_nonzero(self):
         calls, stdout = [], io.StringIO()
         with tempfile.TemporaryDirectory() as directory:
