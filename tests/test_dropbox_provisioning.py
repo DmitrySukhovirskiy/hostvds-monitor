@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -12,6 +13,7 @@ from unittest.mock import patch
 from hostvds_monitor.dropbox_credentials import load_dropbox_credentials
 from hostvds_monitor.dropbox_provisioning import (
     DropboxProvisioningError,
+    _NoRedirectHandler,
     _authorization_url,
     _exchange_authorization_code,
     _write_credentials,
@@ -57,6 +59,15 @@ class DropboxProvisioningTests(unittest.TestCase):
             {"account_info.read", "files.metadata.read"},
         )
         self.assertNotIn("redirect_uri", query)
+
+    def test_oauth_token_request_rejects_redirects(self) -> None:
+        request = urllib.request.Request("https://api.dropbox.com/oauth2/token")
+        handler = _NoRedirectHandler()
+        self.assertIsNone(
+            handler.redirect_request(
+                request, None, 302, "Found", {}, "https://attacker.invalid/token"
+            )
+        )
 
     def test_code_exchange_uses_basic_auth_and_returns_only_refresh_token(self) -> None:
         captured = {}
