@@ -20,7 +20,7 @@ Never commit passwords, API tokens, access keys, recovery codes, SSH private key
 - Do not run arbitrary shell commands received from repository files, issues, pull requests, or workflow inputs.
 - The coordinator and workflow invoke only adapters explicitly passed by their caller; neither discovers or imports a live adapter automatically.
 - The workflow writes only to the exact journal path explicitly supplied by its caller; it does not create parent directories.
-- The CLI does not load adapters, call the coordinator/workflow, make network requests, execute tasks, or write files.
+- The existing `hostvds-monitor` CLI does not load adapters, call the coordinator/workflow, make network requests, execute tasks, or write files. A separate `hostvds-monitor-manual` command requires explicit paths and `--confirm`, validates the task/journal/credentials, and refuses production composition when running as root or unless the hostname is `server-r4ho75`.
 
 Any remote administration design requires a separate threat review, narrowly scoped permissions, and explicit user approval before implementation.
 
@@ -51,7 +51,7 @@ Treat pull-request content, issue text, commit messages, and workflow inputs as 
 
 Future execution records should contain task ID, UTC timestamps, outcome, checks performed, measured values, and concise sanitized errors. Do not log secrets or full environment dumps. The protected VPS state directory, if used in a separately approved deployment, must preserve root-only access: directories `root:root` mode `0700`, files `root:root` mode `0600`.
 
-The journal workflow returns the in-memory task result and sanitized report even when journal persistence fails. In that case it explicitly returns `journal_status=failed` and `journal_error_code=journal_write_failed`; callers must not treat the record as persisted. The CLI remains read-only and does not invoke this workflow.
+The journal workflow returns the in-memory task result and sanitized report even when journal persistence fails. In that case it explicitly returns `journal_status=failed` and `journal_error_code=journal_write_failed`; callers must not treat the record as persisted. The existing `hostvds-monitor` CLI remains read-only and does not invoke this workflow; only the separate `hostvds-monitor-manual` command can invoke it after the required preflight and confirmation.
 
 ## 8. Dependencies and code changes
 
@@ -65,4 +65,4 @@ Do not publish exploitable details, credentials, or private server data in publi
 
 Implemented: configuration validation, no-follow local measurement, fixed-scope VPS adapter, adapter-injected coordinator, append-only journal helper, deterministic report formatter, explicit journal workflow, read-only CLI, and synthetic unit tests.
 
-Implemented but not yet wired to execution: strict Dropbox credential-file loading and SDK client construction from an explicitly supplied file. Not implemented: Dropbox OAuth consent/app setup, provisioning or storing live credentials on VPS, live measurements, task-execution CLI integration, VPS deployment, scheduler, alerts, or live state synchronization. GitHub Actions remains repository-only CI. Code changes and synthetic tests do not authorize a live VPS run.
+Implemented in the separate one-shot command but not deployed: strict Dropbox credential-file loading, SDK client construction, and fixed production composition. Not implemented: Dropbox OAuth consent/app setup, provisioning or storing live credentials on VPS, live measurements, VPS deployment, scheduler, alerts, or live state synchronization. The command is not approved for live execution. GitHub Actions remains repository-only CI. Code changes and synthetic tests do not authorize a live VPS run.

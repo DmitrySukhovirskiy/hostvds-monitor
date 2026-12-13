@@ -1,26 +1,27 @@
 # Manual one-shot runner approval contract
 
-- Status: Proposed interface contract only.
-- Scope: documentation and review. This document does not add an execution command or authorize a live run.
+- Status: Separate confirmation-gated one-shot entry point implemented; live execution remains unapproved.
+- Scope: code and contract. The entry point is not deployed or configured with real credentials and this document does not authorize a live run.
 
 ## Current boundary
 
-The existing `hostvds-monitor` CLI remains read-only. Its `tasks`, `validate`, and `report` commands must not change behavior. The library function `run_selected_task_with_journal` is callable Python code, not a supported operator interface.
+The existing `hostvds-monitor` CLI remains read-only. Its `tasks`, `validate`, and `report` commands must not change behavior.
 
-A future runner must be implemented as a separate, explicit entry point. Do not silently add execution to the existing read-only CLI.
+The separate `hostvds-monitor-manual` entry point implements this contract. It requires explicit paths and a one-time `--confirm` switch. It is not scheduled and must only be deployed/run after the separate approval gates below are satisfied.
 
-## Proposed invocation contract
+## Invocation contract
 
-The first operator-facing runner should accept all of these explicitly:
+The runner requires all of these arguments:
 
 - `--config PATH`: one operator-selected registry file; no implicit search or fallback.
 - `--task-id ID`: one exact task identifier; no run-all mode, wildcard, or default task.
 - `--journal PATH`: one explicit append-only journal path; no default path and no automatic parent-directory creation.
-- `--confirm`: mandatory affirmative execution switch. Without it, the process must stop before constructing adapters or calling providers.
+- `--credentials PATH`: one explicit private Dropbox credential JSON file path; no default path or environment fallback.
+- `--confirm`: mandatory affirmative execution switch. Without it, the process must stop before reading credentials, constructing adapters, or calling providers.
 
-No positional ambiguity, environment-variable override, interactive default-yes prompt, or task-controlled executable/module path is permitted. The command must reject unknown options and duplicate/conflicting inputs.
+No positional ambiguity, environment-variable override, interactive default-yes prompt, or task-controlled executable/module path is permitted. The command rejects unknown options and duplicate/conflicting inputs.
 
-The exact command name and packaging mechanism remain implementation decisions for a later PR. This document does not add either.
+The command is registered separately as `hostvds-monitor-manual`; the existing `hostvds-monitor` command remains unchanged and read-only.
 
 ## Required preflight order
 
@@ -31,9 +32,11 @@ Before any provider callable is invoked:
 3. Select exactly one task by exact ID.
 4. Reject unknown, disabled, or unsupported task selections before adapter construction.
 5. Verify the selected task is the approved read-only directory-size operation and that its provider/target/path/threshold pairs exactly match the fixed contract.
-6. Verify the explicit journal destination is configured and safe under the future runner's separately approved local policy. Do not create directories or change permissions as a side effect.
-7. Construct only the fixed, reviewed adapters in code. Never import modules, instantiate classes, or execute commands named by registry data.
-8. Execute that one task once, with no automatic retry.
+6. Verify the explicit journal destination is configured and safe under the local policy. Do not create directories or change permissions as a side effect.
+7. Reject effective UID 0; the runner must not execute as root. Then verify the execution hostname is exactly `server-r4ho75`; reject any other host before reading credentials or invoking providers. The hostname check is an accidental-misuse guard, not a cryptographic host identity.
+8. Validate the explicitly supplied Dropbox credential file using no-follow path traversal, ownership/mode/link-count/size checks, and strict JSON validation. Do not create or change the file.
+9. Construct only the fixed, reviewed adapters in code. The Dropbox SDK client is created lazily when the Dropbox provider runs and closed after the scan when supported. Never import modules, instantiate classes, or execute commands named by registry data.
+10. Execute that one task once, with no automatic retry.
 
 A missing/invalid input, failed preflight, or absent confirmation must produce a non-zero exit and must not invoke either provider or append a run record.
 
@@ -48,7 +51,7 @@ A missing/invalid input, failed preflight, or absent confirmation must produce a
 - timers, schedulers, daemons, retries, or unattended operation;
 - any download, upload, write, delete, move, rename, sharing, or remediation action.
 
-A later live-run approval must identify the exact task, exact VPS and Dropbox targets, execution host/identity, credential scope, journal destination, and one-time nature of the run. This interface design does not satisfy that separate approval gate.
+A live-run approval must identify the exact task, exact VPS and Dropbox targets, execution host/identity, credential scope and path, journal destination, and one-time nature of the run. Having this command installed does not satisfy that separate approval gate.
 
 ## Result and exit behavior
 
@@ -58,16 +61,16 @@ A later live-run approval must identify the exact task, exact VPS and Dropbox ta
 - Never represent denied, missing, interrupted, partial, or malformed measurements as zero.
 - For failed/incomplete measurements, totals and threshold comparisons remain null.
 - Do not print secrets, raw provider payloads, exception messages, account identifiers, or unapproved filesystem paths.
-- Close provider clients/resources deterministically. Do not retry automatically.
+- Close provider clients/resources deterministically where the SDK exposes a close method. Do not retry automatically.
 
 Threshold exceedance remains report-only; it must never trigger cleanup or modification.
 
-## Test requirements before implementation
+## Synthetic test coverage
 
-A later implementation PR must use synthetic fixtures/fake adapters and prove at minimum:
+The implementation uses synthetic fixtures/fake adapters and must continue to prove at minimum:
 
-- no `--confirm` means zero provider calls and no journal write;
-- invalid or partially invalid registry means zero provider calls;
+- no `--confirm` means zero credential reads, zero provider calls, and no journal write;
+- invalid registry, invalid journal path, wrong hostname, or invalid credential file means zero provider calls;
 - unknown/disabled task ID means zero provider calls;
 - exact task selection invokes only the two fixed providers once each;
 - task JSON cannot select modules, commands, paths, or additional providers;
@@ -75,12 +78,22 @@ A later implementation PR must use synthetic fixtures/fake adapters and prove at
 - incomplete/denied results never become zero;
 - journal failure is reported distinctly and causes non-zero exit;
 - report output is sanitized;
-- existing `tasks`, `validate`, and `report` commands remain read-only.
+- existing `tasks`, `validate`, and `report` commands remain read-only;
+- Dropbox SDK client construction and cleanup use local fake clients; no API request is made.
 
-Tests must not instantiate a real Dropbox SDK client, read credentials, use network access, call the VPS adapter, or perform a live measurement.
+Tests must not read real credentials, use network access, call the VPS adapter against the live target, or perform a live measurement.
 
 ## Separate approval gates
 
-Implementation of an execution entry point, provisioning a journal directory, creating/authorizing a Dropbox app, storing credentials, checking VPS permissions, deploying code, performing a first live run, and enabling scheduling are separate decisions. None is approved by this design contract.
+The following are distinct decisions:
 
-Until those approvals are separately granted, work remains limited to GitHub code review, documentation, and synthetic tests.
+1. Confirm the Dropbox account and exact folder identity for `/TempFile.org`.
+2. Approve the Dropbox app access type and metadata-only OAuth scope after explaining any residual access (particularly if Full Dropbox access is required).
+3. Approve the exact credential file path, owner, and provisioning method; complete OAuth consent through Dropbox's official flow.
+4. Approve a read-only permission check for the chosen VPS service identity against `/srv/temp-convert/`.
+5. Approve creation of a dedicated journal/state directory and any service identity changes.
+6. Approve installation/deployment of code or dependencies on the VPS.
+7. Approve the first live read-only run for `VPS-DAILY-001`, identifying the exact journal destination and one-time nature.
+8. Approve any scheduler/timer separately, including timezone, frequency, overlap prevention, logging, and failure notification policy.
+
+Until the relevant gates are explicitly approved, do not deploy, provision credentials, connect to Dropbox, inspect the live VPS target, run the command, or enable scheduling.

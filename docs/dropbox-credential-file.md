@@ -39,8 +39,8 @@ The Dropbox SDK is now a pinned runtime dependency (`dropbox==12.2.5`), not mere
 
 - Configure the Dropbox app for the narrowest applicable access type and `files.metadata.read` scope only. Whether App Folder or Full Dropbox access can reach the existing `/TempFile.org` location must be confirmed before app creation or authorization; Full Dropbox access is a residual-risk decision, not an assumed default.
 - The user must complete the official Dropbox consent flow. Never paste the refresh token, app secret, or app key into chat, Git, Notion, task JSON, shell history, reports, or logs.
-- The helper is not wired into the task runner, CLI, timer, or VPS deployment.
-- No credential file has been created and no client has contacted Dropbox.
+- The helper is wired only into the separate confirmation-gated `hostvds-monitor-manual` composition. It is not wired into the existing read-only CLI or any timer, and it has not been deployed to the VPS.
+- No credential file has been created and no client has contacted Dropbox. The production composition refuses to build adapters unless the local hostname is exactly `server-r4ho75`; this is an accidental-misuse guard, not a cryptographic host identity.
 - Selecting a server path/owner, provisioning it, creating an app, granting consent, performing a live metadata request, and deploying the runner remain separate approval gates.
 
 Synthetic tests use temporary private files and fake client factories. They do not read real credentials or make network requests.
