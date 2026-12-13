@@ -94,7 +94,7 @@ def _exchange_authorization_code(
         transport = urlopen or _open_token_request
         with transport(request, timeout=_HTTP_TIMEOUT_SECONDS) as response:
             status = getattr(response, "status", None)
-            if status is not None and status != 200:
+            if status != 200:
                 raise DropboxProvisioningError("oauth_exchange_failed")
             raw = response.read(_MAX_RESPONSE_BYTES + 1)
         if len(raw) > _MAX_RESPONSE_BYTES:
