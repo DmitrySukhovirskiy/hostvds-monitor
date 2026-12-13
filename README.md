@@ -75,6 +75,7 @@ hostvds-monitor/
 │       ├── dropbox_sdk.py
 │       ├── dropbox_sdk_client.py
 │       ├── dropbox_credentials.py
+│       ├── dropbox_provisioning.py
 │       ├── runner.py
 │       ├── composition.py
 │       ├── manual_runner.py
@@ -91,6 +92,7 @@ hostvds-monitor/
     ├── test_dropbox_sdk.py
     ├── test_dropbox_sdk_client.py
     ├── test_dropbox_credentials.py
+    ├── test_dropbox_provisioning.py
     ├── test_dropbox_sdk_pinned.py
     ├── test_runner.py
     ├── test_composition.py
@@ -157,7 +159,8 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 - Строгий разбор и валидация примера реестра задач.
 - Локальный измеритель размера каталога с no-follow обходом: символические ссылки не обходятся.
 - Фиксированный read-only VPS-адаптер для `/srv/temp-convert/`; отказ доступа возвращается как `permission_denied`, а не как нулевой размер.
-- Отдельная интерактивная команда для будущего Dropbox OAuth provisioning: ввод App Secret/authorization code через скрытые prompts, обмен authorization code на refresh token, безопасное создание credential-файла для `dc-agent`; в CI только синтетические тесты, сама команда не запускалась.\n- Метаданные Dropbox: отдельный измеритель `/TempFile.org`, нормализация SDK-моделей, read-only адаптер для метаданных и получения квоты, а также строгий расчёт временного порога. Добавлены безопасный загрузчик явно указанного файла credentials и helper создания SDK-клиента; секреты не хранятся в репозитории. Реальные сетевые запросы и OAuth не выполнялись.
+- Отдельная интерактивная команда для будущего Dropbox OAuth provisioning: ввод App Secret/authorization code через скрытые prompts, обмен authorization code на refresh token, безопасное создание credential-файла для `dc-agent`; в CI только синтетические тесты, сама команда не запускалась.
+- Метаданные Dropbox: отдельный измеритель `/TempFile.org`, нормализация SDK-моделей, read-only адаптер для метаданных и получения квоты, а также строгий расчёт временного порога. Добавлены безопасный загрузчик явно указанного файла credentials и helper создания SDK-клиента; секреты не хранятся в репозитории. Реальные сетевые запросы и OAuth не выполнялись.
 - Координатор задач с явной передачей адаптеров: выключенная задача пропускается; отсутствующий адаптер и ошибки измерения отображаются как отказ; результаты источников не смешиваются.
 - Append-only JSONL библиотека: проверка записи, санитизация полей, отказ от symlink (при поддержке платформой), режим файла 0600 и fsync.
 - Явно вызываемый библиотечный workflow и отдельная команда `hostvds-monitor-manual`: одна выбранная задача, обязательный `--confirm`, явные пути конфигурации/журнала/Dropbox credentials, фиксированные read-only адаптеры и без автоматических повторов.
