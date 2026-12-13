@@ -113,8 +113,8 @@ class ReadOnlyCliTests(unittest.TestCase):
                 1,
             ),
             json.dumps(nested_record).replace(
-                '"status": "skipped"',
-                '"status": "skipped", "status": "success"',
+                '"target_id": "vps-temp-convert", "status": "skipped"',
+                '"target_id": "vps-temp-convert", "status": "skipped", "status": "success"',
                 1,
             ),
         )
