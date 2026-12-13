@@ -55,7 +55,13 @@ def _exchange_authorization_code(
     urlopen: Callable[..., Any] = urllib.request.urlopen,
 ) -> str:
     """Exchange one authorization code and return only its refresh token."""
-    if not app_key or not app_secret or not authorization_code:
+    if any(
+        not isinstance(value, str)
+        or not value
+        or value != value.strip()
+        or len(value) > 8192
+        for value in (app_key, app_secret, authorization_code)
+    ):
         raise DropboxProvisioningError("oauth_input_invalid")
 
     basic = base64.b64encode(f"{app_key}:{app_secret}".encode("utf-8")).decode("ascii")
@@ -95,6 +101,7 @@ def _exchange_authorization_code(
         not isinstance(refresh_token, str)
         or not refresh_token
         or refresh_token != refresh_token.strip()
+        or len(refresh_token) > 8192
     ):
         raise DropboxProvisioningError("oauth_refresh_token_missing")
     return refresh_token
