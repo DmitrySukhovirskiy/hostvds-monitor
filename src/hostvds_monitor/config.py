@@ -28,6 +28,16 @@ _ALLOWED_TARGETS = {
 }
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build one JSON object while rejecting ambiguous repeated member names."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ConfigError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
 def _require_exact_keys(value: dict[str, Any], expected: set[str], where: str) -> None:
     missing = expected - value.keys()
     unknown = value.keys() - expected
@@ -97,6 +107,7 @@ def validate_task_registry(data: Any) -> dict[str, Any]:
         if not isinstance(targets, list) or not targets:
             raise ConfigError(f"{where}.targets must be a non-empty array")
         seen_target_ids: set[str] = set()
+        seen_target_locations: set[tuple[str, str]] = set()
         for target_index, target in enumerate(targets):
             target_where = f"{where}.targets[{target_index}]"
             if not isinstance(target, dict):
@@ -112,8 +123,13 @@ def validate_task_registry(data: Any) -> dict[str, Any]:
             provider, path = target["provider"], target["path"]
             if not isinstance(provider, str) or not isinstance(path, str):
                 raise ConfigError(f"{target_where}.provider and path must be strings")
-            if (provider, path) not in _ALLOWED_TARGETS:
+            location = (provider, path)
+            if location not in _ALLOWED_TARGETS:
                 raise ConfigError(f"{target_where}: provider/path pair is not approved")
+            if location in seen_target_locations:
+                raise ConfigError(f"{target_where}: duplicate provider/path target")
+            seen_target_locations.add(location)
+
             threshold = target["threshold_bytes"]
             if type(threshold) is not int or threshold <= 0:
                 raise ConfigError(f"{target_where}.threshold_bytes must be a positive integer")
@@ -127,7 +143,9 @@ def load_task_registry(path: str | Path) -> dict[str, Any]:
     """Read and validate a UTF-8 JSON registry from the supplied local path."""
     try:
         with Path(path).open("r", encoding="utf-8") as handle:
-            data = json.load(handle)
+            data = json.load(handle, object_pairs_hook=_reject_duplicate_json_keys)
+    except ConfigError:
+        raise
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ConfigError(f"cannot read valid UTF-8 JSON registry: {exc}") from exc
     return validate_task_registry(data)
