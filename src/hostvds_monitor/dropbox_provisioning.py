@@ -322,8 +322,11 @@ def main(
         output("Open this Dropbox authorization URL in your browser:")
         output(url)
         output(
-            "Approve the requested read-only scopes for the personal Dropbox "
-            "account containing /TempFile.org."
+            "Before authorizing, independently verify that this is the approved "
+            "Dropbox account and the exact /TempFile.org folder. Confirm its "
+            "location and the approved app access type; do not assume a personal "
+            "account, App Folder, or Full Dropbox access. Stop if any detail is "
+            "unconfirmed. Only then approve the requested read-only scopes."
         )
         authorization_code = secret_input("Dropbox authorization code (input hidden): ")
         refresh_token = _exchange_authorization_code(
