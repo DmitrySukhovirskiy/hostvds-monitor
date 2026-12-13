@@ -131,6 +131,19 @@ hostvds-monitor-manual --config <approved-registry.json> --task-id VPS-DAILY-001
 
 **Не запускать на реальном VPS до отдельного согласования** Dropbox app/access type и OAuth scope, provisioning credentials и журнала, фактических прав выбранного пользователя на `/srv/temp-convert/`, deployment и первого live-запуска. Установка команды сама по себе такого разрешения не даёт.
 
+
+### Dropbox credential provisioning (отдельный approval gate)
+
+Для будущей одноразовой настройки предусмотрена отдельная команда:
+
+```bash
+sudo hostvds-monitor-provision-dropbox
+```
+
+Она требует интерактивный root terminal, запрашивает App Key, скрыто принимает App Secret и authorization code, выполняет только Dropbox OAuth token exchange и создаёт файл credentials с владельцем `dc-agent:dc-agent` и режимом `0600`. Она не сканирует папки, не вызывает quota/metadata API и не запускает мониторинг. Существующая read-only команда и ручной runner не изменяются; runner по-прежнему должен работать только от `dc-agent`.
+
+**Команду пока не запускать:** её код и синтетические тесты не являются разрешением на OAuth consent, ввод App Secret, установку на VPS или создание credential-файла. Подробности — в [docs/dropbox-credential-file.md](docs/dropbox-credential-file.md) и [docs/vps-deployment-runbook.md](docs/vps-deployment-runbook.md).
+
 ## Локальные тесты
 
 ```bash
@@ -144,7 +157,7 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 - Строгий разбор и валидация примера реестра задач.
 - Локальный измеритель размера каталога с no-follow обходом: символические ссылки не обходятся.
 - Фиксированный read-only VPS-адаптер для `/srv/temp-convert/`; отказ доступа возвращается как `permission_denied`, а не как нулевой размер.
-- Метаданные Dropbox: отдельный измеритель `/TempFile.org`, нормализация SDK-моделей, read-only адаптер для метаданных и получения квоты, а также строгий расчёт временного порога. Добавлены безопасный загрузчик явно указанного файла credentials и helper создания SDK-клиента; секреты не хранятся в репозитории. Реальные сетевые запросы и OAuth не выполнялись.
+- Отдельная интерактивная команда для будущего Dropbox OAuth provisioning: ввод App Secret/authorization code через скрытые prompts, обмен authorization code на refresh token, безопасное создание credential-файла для `dc-agent`; в CI только синтетические тесты, сама команда не запускалась.\n- Метаданные Dropbox: отдельный измеритель `/TempFile.org`, нормализация SDK-моделей, read-only адаптер для метаданных и получения квоты, а также строгий расчёт временного порога. Добавлены безопасный загрузчик явно указанного файла credentials и helper создания SDK-клиента; секреты не хранятся в репозитории. Реальные сетевые запросы и OAuth не выполнялись.
 - Координатор задач с явной передачей адаптеров: выключенная задача пропускается; отсутствующий адаптер и ошибки измерения отображаются как отказ; результаты источников не смешиваются.
 - Append-only JSONL библиотека: проверка записи, санитизация полей, отказ от symlink (при поддержке платформой), режим файла 0600 и fsync.
 - Явно вызываемый библиотечный workflow и отдельная команда `hostvds-monitor-manual`: одна выбранная задача, обязательный `--confirm`, явные пути конфигурации/журнала/Dropbox credentials, фиксированные read-only адаптеры и без автоматических повторов.
@@ -154,7 +167,7 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 ## Не реализовано
 
-- OAuth-авторизация, создание Dropbox app/consent, provisioning защищённого credential-файла на VPS и реальные Dropbox API-запросы.
+- Выполнение OAuth consent/provisioning на VPS, создание реального credential-файла и реальные Dropbox quota/metadata API-запросы.
 - Развёртывание ручного runner на VPS, проверка фактических прав `dc-agent` на `/srv/temp-convert/` и создание защищённого каталога журнала.
 - Интеграция с расписанием, уведомлениями и live-инфраструктурой.
 - Развёртывание runner на VPS и live-измерение каталогов.
