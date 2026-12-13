@@ -117,7 +117,7 @@ def _validate_file_stat(info: os.stat_result) -> None:
         not stat.S_ISREG(info.st_mode)
         or info.st_nlink != 1
         or info.st_uid != os.geteuid()
-        or info.st_mode & 0o077
+        or stat.S_IMODE(info.st_mode) not in (0o400, 0o600)
     ):
         raise DropboxCredentialError("credentials_file_unsafe")
 
@@ -147,6 +147,8 @@ def load_dropbox_credentials(
         payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_keys)
     except DropboxCredentialError:
         raise
+    except OSError:
+        raise DropboxCredentialError("credentials_file_unavailable") from None
     except (UnicodeError, json.JSONDecodeError, RecursionError, ValueError):
         raise DropboxCredentialError("credentials_file_invalid") from None
     if not isinstance(payload, dict) or set(payload) != _REQUIRED_KEYS:
