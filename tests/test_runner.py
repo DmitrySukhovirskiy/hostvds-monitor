@@ -125,13 +125,21 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertEqual(result.target_results[0]["error_code"], "adapter_error")
 
     def test_success_result_rejects_invalid_timestamp(self):
-        malformed = FakeResult("vps", "vps-temp-convert", measured_at_utc="not-a-timestamp")
-        result = run_task(
-            {**TASK, "targets": [TASK["targets"][0]]},
-            adapters={"vps": lambda: malformed},
-        )
-        self.assertEqual(result.status, "failed")
-        self.assertEqual(result.target_results[0]["error_code"], "adapter_error")
+        for timestamp in (
+            "not-a-timestamp",
+            "2026-01-01\n00:00:00Z",
+            "2026-01-01\t00:00:00Z",
+            "2026-01-01 00:00:00Z",
+            "2026-01-01X00:00:00Z",
+        ):
+            with self.subTest(timestamp=timestamp):
+                malformed = FakeResult("vps", "vps-temp-convert", measured_at_utc=timestamp)
+                result = run_task(
+                    {**TASK, "targets": [TASK["targets"][0]]},
+                    adapters={"vps": lambda: malformed},
+                )
+                self.assertEqual(result.status, "failed")
+                self.assertEqual(result.target_results[0]["error_code"], "adapter_error")
 
     def test_result_is_json_serializable(self):
         import json

@@ -47,6 +47,7 @@ def _append_fragmented_records(journal_path, worker_id, record_count, barrier):
             record = {
                 **RECORD,
                 "task_id": f"worker-{worker_id}-{index}",
+                "status": "failed",
                 "target_results": [],
             }
             append_run_record(journal_path, record)
@@ -143,6 +144,81 @@ class JournalTests(unittest.TestCase):
             finally:
                 os.chmod(root, 0o700)
 
+
+    def test_success_run_requires_at_least_one_target_result(self):
+        with self.assertRaises(ValueError):
+            sanitize_run_record({**RECORD, "target_results": []})
+
+    def test_success_run_rejects_failed_or_incomplete_target(self):
+        for status in ("failed", "incomplete", "skipped"):
+            with self.subTest(target_status=status):
+                target = {
+                    **RECORD["target_results"][0],
+                    "status": status,
+                    "total_bytes": None,
+                    "threshold_exceeded": None,
+                    "error_code": "measurement_failed" if status != "skipped" else None,
+                }
+                with self.assertRaises(ValueError):
+                    sanitize_run_record({**RECORD, "target_results": [target]})
+
+    def test_success_target_requires_complete_measurement_contract(self):
+        target = RECORD["target_results"][0]
+        required = (
+            "measured_at_utc", "total_bytes", "files_count",
+            "directories_count", "skipped_symlinks", "threshold_bytes",
+            "threshold_exceeded",
+        )
+        for field in required:
+            with self.subTest(missing=field):
+                incomplete = {key: value for key, value in target.items() if key != field}
+                bad = {**RECORD, "target_results": [incomplete]}
+                with self.assertRaises(ValueError):
+                    sanitize_run_record(bad)
+
+    def test_success_target_rejects_invalid_measurement_values(self):
+        invalid_cases = (
+            ("measured_at_utc", "2026-12-13T00:00:01+03:00"),
+            ("measured_at_utc", "2026-12-13\n00:00:01Z"),
+            ("measured_at_utc", "2026-12-13\t00:00:01Z"),
+            ("measured_at_utc", "2026-12-13 00:00:01Z"),
+            ("total_bytes", True),
+            ("files_count", -1),
+            ("directories_count", False),
+            ("skipped_symlinks", -1),
+            ("threshold_bytes", 0),
+            ("threshold_bytes", True),
+            ("threshold_exceeded", 0),
+            ("error_code", "measurement_failed"),
+        )
+        for field, value in invalid_cases:
+            with self.subTest(field=field, value=value):
+                bad_target = {**RECORD["target_results"][0], field: value}
+                bad = {**RECORD, "target_results": [bad_target]}
+                with self.assertRaises(ValueError):
+                    sanitize_run_record(bad)
+
+    def test_success_target_rejects_inconsistent_threshold_flag(self):
+        for total_bytes, threshold, exceeded in (
+            (100, 100, True),
+            (101, 100, False),
+        ):
+            with self.subTest(total=total_bytes, threshold=threshold, exceeded=exceeded):
+                target = {
+                    **RECORD["target_results"][0],
+                    "total_bytes": total_bytes,
+                    "threshold_bytes": threshold,
+                    "threshold_exceeded": exceeded,
+                }
+                with self.assertRaises(ValueError):
+                    sanitize_run_record({**RECORD, "target_results": [target]})
+
+    def test_success_target_requires_provider_and_target_id(self):
+        for field in ("provider", "target_id"):
+            with self.subTest(field=field):
+                target = {**RECORD["target_results"][0], field: ""}
+                with self.assertRaises(ValueError):
+                    sanitize_run_record({**RECORD, "target_results": [target]})
 
     def test_rejects_non_boolean_threshold_exceeded(self):
         for invalid in (0, 1, "false"):

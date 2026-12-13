@@ -14,6 +14,7 @@ RECORD = {
             "provider": "vps", "target_id": "vps-temp-convert",
             "target_label": "/srv/temp-convert/", "status": "success",
             "measured_at_utc": "2026-12-13T00:00:01Z", "total_bytes": 123,
+            "files_count": 1, "directories_count": 1, "skipped_symlinks": 0,
             "threshold_bytes": 100000000, "threshold_exceeded": False,
         },
         {

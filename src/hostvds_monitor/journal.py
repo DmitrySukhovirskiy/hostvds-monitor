@@ -11,6 +11,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import stat
 from datetime import datetime
 from pathlib import Path
@@ -26,12 +27,17 @@ _STATUSES = {"success", "failed", "skipped", "interrupted"}
 _TARGET_STATUSES = {"success", "failed", "incomplete", "skipped"}
 
 
+_UTC_TIMESTAMP_PATTERN = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z"
+)
+
+
 def _valid_timestamp(value: Any) -> bool:
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or _UTC_TIMESTAMP_PATTERN.fullmatch(value) is None:
         return False
     try:
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return value.endswith("Z")
+        datetime.fromisoformat(value[:-1] + "+00:00")
+        return True
     except ValueError:
         return False
 
@@ -72,7 +78,33 @@ def sanitize_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         measured_at = clean.get("measured_at_utc")
         if measured_at is not None and not _valid_timestamp(measured_at):
             raise ValueError("invalid measured_at_utc")
+        if clean["status"] == "success":
+            if not isinstance(clean.get("provider"), str) or not clean["provider"]:
+                raise ValueError("successful target requires provider")
+            if not isinstance(clean.get("target_id"), str) or not clean["target_id"]:
+                raise ValueError("successful target requires target_id")
+            if not _valid_timestamp(measured_at):
+                raise ValueError("successful target requires a valid UTC measured_at_utc")
+            for key in ("total_bytes", "files_count", "directories_count", "skipped_symlinks"):
+                value = clean.get(key)
+                if type(value) is not int or value < 0:
+                    raise ValueError(f"successful target requires non-negative integer {key}")
+            threshold = clean.get("threshold_bytes")
+            if type(threshold) is not int or threshold <= 0:
+                raise ValueError("successful target requires a positive integer threshold_bytes")
+            exceeded = clean.get("threshold_exceeded")
+            if type(exceeded) is not bool:
+                raise ValueError("successful target requires boolean threshold_exceeded")
+            if exceeded is not (clean["total_bytes"] > threshold):
+                raise ValueError("successful target threshold_exceeded is inconsistent")
+            if clean.get("error_code") is not None:
+                raise ValueError("successful target cannot have an error_code")
         clean_targets.append(clean)
+
+    if record["status"] == "success":
+        if not clean_targets or any(target["status"] != "success" for target in clean_targets):
+            raise ValueError("successful run requires at least one successful result for every target")
+
     return {
         "task_id": record["task_id"],
         "status": record["status"],
