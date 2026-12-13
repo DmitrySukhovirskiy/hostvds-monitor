@@ -42,14 +42,23 @@
 ```text
 hostvds-monitor/
 ├── README.md
+├── requirements-test.txt
 ├── docs/
 │   ├── architecture.md
 │   ├── security.md
 │   ├── vps-adapter.md
 │   ├── task-runner.md
 │   ├── journal-and-reports.md
+│   ├── journal-path-security.md
+│   ├── manual-runner-approval-contract.md
+│   ├── fixed-task-composition.md
+│   ├── dropbox-adapter-contract.md
+│   ├── dropbox-sdk-normalization.md
+│   ├── dropbox-sdk-client-adapter.md
+│   ├── dropbox-sdk-pinned-compatibility.md
 │   └── adr/
-│       └── 0001-read-only-adapters.md
+│       ├── 0001-read-only-adapters.md
+│       └── 0002-local-runner-dropbox-design.md
 ├── config/
 │   └── tasks.example.json
 ├── src/
@@ -60,7 +69,12 @@ hostvds-monitor/
 │       ├── config.py
 │       ├── measure.py
 │       ├── vps.py
+│       ├── dropbox.py
+│       ├── dropbox_sdk.py
+│       ├── dropbox_sdk_client.py
 │       ├── runner.py
+│       ├── composition.py
+│       ├── manual_runner.py
 │       ├── workflow.py
 │       ├── journal.py
 │       └── report.py
@@ -68,7 +82,13 @@ hostvds-monitor/
     ├── test_config.py
     ├── test_measure.py
     ├── test_vps.py
+    ├── test_dropbox.py
+    ├── test_dropbox_sdk.py
+    ├── test_dropbox_sdk_client.py
+    ├── test_dropbox_sdk_pinned.py
     ├── test_runner.py
+    ├── test_composition.py
+    ├── test_manual_runner.py
     ├── test_journal.py
     ├── test_report.py
     ├── test_cli.py
@@ -104,6 +124,7 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 - Строгий разбор и валидация примера реестра задач.
 - Локальный измеритель размера каталога с no-follow обходом: символические ссылки не обходятся.
 - Фиксированный read-only VPS-адаптер для `/srv/temp-convert/`; отказ доступа возвращается как `permission_denied`, а не как нулевой размер.
+- Метаданные Dropbox: отдельный измеритель `/TempFile.org`, нормализация SDK-моделей и адаптер для явно переданного SDK-shaped клиента. Проверки используют fake-клиенты и локальные модели закреплённого Dropbox SDK; OAuth, создание реального клиента и сетевые запросы не выполняются.
 - Координатор задач с явной передачей адаптеров: выключенная задача пропускается; отсутствующий адаптер и ошибки измерения отображаются как отказ; результаты источников не смешиваются.
 - Append-only JSONL библиотека: проверка записи, санитизация полей, отказ от symlink (при поддержке платформой), режим файла 0600 и fsync.
 - Явно вызываемый библиотечный workflow: запускает одну переданную задачу, передаёт результат в JSONL-журнал и формирует текстовый отчёт; ошибка записи отражается отдельно от результата проверки.
@@ -113,9 +134,9 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 ## Не реализовано
 
-- Dropbox-адаптер и авторизация Dropbox.
+- Создание production Dropbox-клиента, OAuth-авторизация, хранение токенов и реальные Dropbox API-запросы.
 - Команда выполнения задач в CLI и единый пользовательский сценарий запуска.
 - Подключение workflow к CLI, расписанию, уведомлениям или live-инфраструктуре.
 - Развёртывание адаптера или runner на VPS и live-измерение каталогов.
 
-Координатор и workflow не импортируют и не выбирают адаптеры автоматически: вызывающая сторона должна явно передать их. Workflow требует от вызывающей стороны также явно указать путь журнала; он не создаёт родительские каталоги. CLI остаётся read-only и не вызывает workflow. GitHub Actions остаётся только CI и не обращается к VPS/Dropbox. Разработка кода и синтетические тесты не являются разрешением на запуск на реальном сервере.
+Координатор и workflow не импортируют и не выбирают адаптеры автоматически: вызывающая сторона должна явно передать их. Dropbox SDK adapter принимает уже созданный SDK-shaped объект, но сам не создаёт Dropbox-клиент, не читает credentials и не выполняет OAuth/network. Workflow требует от вызывающей стороны явно указать путь журнала; он не создаёт родительские каталоги. CLI остаётся read-only и не вызывает workflow. GitHub Actions остаётся только CI и не обращается к VPS/Dropbox. Примеры выше показывают запуск CLI непосредственно из исходного дерева через `PYTHONPATH=src`. При установке проекта как Python distribution используйте зарегистрированную в package metadata console-команду; сама CLI остаётся read-only и не запускает workflow. Разработка кода и синтетические тесты не являются разрешением на запуск на реальном сервере.

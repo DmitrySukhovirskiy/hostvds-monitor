@@ -2,7 +2,7 @@
 
 ## 1. Scope and security posture
 
-`hostvds-monitor` is a security-first project for the VPS `server-r4ho75`. The repository contains registry validation, a local no-follow measurement primitive, a fixed-scope VPS adapter, an adapter-injected task coordinator, a sanitized journal/report library, an explicit journal workflow, and a read-only CLI. None of these components is automatically scheduled or connected to a live VPS/Dropbox environment.
+`hostvds-monitor` is a security-first project for the VPS `server-r4ho75`. The repository contains registry validation, a local no-follow measurement primitive, a fixed-scope VPS adapter, metadata-only Dropbox measurement and an injected SDK-shaped client adapter, an adapter-injected task coordinator, a sanitized journal/report library, an explicit journal workflow, and a read-only CLI. None of these components is automatically scheduled or connected to a live VPS/Dropbox environment.
 
 The repository is public. Treat every committed file as publicly readable. Do not rely on repository visibility as a security boundary.
 
@@ -65,4 +65,4 @@ Do not publish exploitable details, credentials, or private server data in publi
 
 Implemented: configuration validation, no-follow local measurement, fixed-scope VPS adapter, adapter-injected coordinator, append-only journal helper, deterministic report formatter, explicit journal workflow, read-only CLI, and synthetic unit tests.
 
-Not implemented: Dropbox adapter, live measurements, task-execution CLI, VPS deployment, scheduler, CLI integration, alerts, or live state synchronization. GitHub Actions remains repository-only CI. Code changes and synthetic tests do not authorize a live VPS run.
+Not implemented: production Dropbox client construction, OAuth authorization/credential storage, live measurements, task-execution CLI, VPS deployment, scheduler, CLI integration, alerts, or live state synchronization. GitHub Actions remains repository-only CI. Code changes and synthetic tests do not authorize a live VPS run.

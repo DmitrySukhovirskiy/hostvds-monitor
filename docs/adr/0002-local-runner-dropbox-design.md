@@ -1,6 +1,6 @@
 # ADR-0002: Local runner and read-only Dropbox integration
 
-- Status: Proposed design; implementation and all live access require separate approval.
+- Status: Design baseline retained. Dropbox metadata measurement, SDK normalization, injected-client adapter, fixed task composition, and a confirmation-gated manual-runner library function are implemented with synthetic tests. Production client creation, OAuth, live access, CLI registration, deployment, and scheduling remain unapproved/unimplemented.
 - Date: 2026-12-13 (UTC+3)
 - Scope: architecture and threat model only. No credentials, Dropbox app, VPS connection, deployment, live scan, or scheduler is created by this ADR.
 
@@ -10,6 +10,9 @@ The repository currently has:
 
 - Strict task-registry validation with at most three active tasks and exact approved provider/path pairs.
 - A no-follow local directory measurement primitive and a fixed-scope VPS adapter for `/srv/temp-convert/`.
+- A metadata-only Dropbox folder measurement contract, SDK model/error normalizer, and fixed-path adapter around an explicitly injected SDK-shaped client. Tests use fake clients and generated models from the pinned SDK; no client is constructed and no network call is made.
+- A fixed task composition layer that validates the registry and supplies only the two approved provider keys.
+- A confirmation-gated manual-runner library function that requires an injected adapter factory; it is not registered as a console script and the existing CLI remains read-only.
 - An adapter-injected coordinator that never discovers adapters automatically.
 - `run_task_with_journal`, which accepts one already-validated task, explicit adapters, and an exact journal path; it produces a report and appends a sanitized JSONL record.
 - A read-only CLI. It has no task execution command.
@@ -98,16 +101,20 @@ The threshold remains strictly greater than 100,000,000 bytes; exactly 100,000,0
 - Backup, retention, rotation, and recovery policy require a separate design. Never truncate or overwrite the append-only journal.
 - Do not put OAuth tokens, API response bodies, filenames, or unnecessary personal metadata into the journal.
 
-## 8. Proposed implementation sequence
+## 8. Implementation sequence and current status
 
-Each step should be a small reviewed pull request with synthetic tests:
+The following code-only stages are implemented and covered by synthetic tests:
 
-1. Define and test the Dropbox adapter result contract and error mapping using fake API pages only.
-2. Implement recursive pagination and byte aggregation against a fake Dropbox client; test multi-page traversal, empty folders, denied/missing folder, expired token, rate limiting, cursor interruption, unsupported mounts, and no-content-download behavior.
-3. Add a fixed composition layer that constructs only the approved VPS and Dropbox adapters; no dynamic imports or task-controlled code paths.
-4. Add a separate one-shot manual runner entry point only after reviewing CLI separation, explicit task selection, exit codes, and confirmation behavior. Keep the existing read-only commands unchanged.
-5. Add an end-to-end synthetic test proving independent target results, no false zero, sanitized journal persistence, and report behavior.
-6. Conduct a threat review and request separate approval before any VPS permission check beyond already-authorized read-only inspection, credential setup, deployment, or live scan.
+1. Dropbox result contract and stable error mapping using SDK-shaped models and fake objects.
+2. Recursive metadata pagination and byte aggregation, including incomplete-page handling, cursor safeguards, rate-limit/error mapping, and fail-closed mounted-folder handling. No content-download operation is exposed.
+3. Fixed task composition for the approved VPS and Dropbox target contracts, with explicit provider injection and no dynamic imports or task-controlled code paths.
+4. A confirmation-gated manual-runner library function with exact task/target/threshold preflight and exit codes. It still requires a caller-supplied adapter factory; no production factory or console-script registration exists, and the existing CLI remains read-only.
+5. Synthetic tests cover adapter normalization, fake-client pagination, independent provider results, confirmation/preflight failures, journal persistence, and report behavior. They do not prove live provider compatibility or live filesystem permissions.
+
+Remaining stages require separate reviewed work:
+
+6. Decide whether to add a dedicated executable/console entry point, after a further threat review of how a production adapter factory would be supplied. Keep the existing read-only CLI unchanged.
+7. Conduct a threat review and request separate approval before any VPS permission check beyond already-authorized read-only inspection, credential setup, deployment, or live scan.
 
 Do not combine these steps into one large change. Do not enable scheduling in these implementation PRs.
 
