@@ -190,7 +190,7 @@ def append_run_record(journal_path: str | os.PathLike[str], record: Mapping[str,
                     raise OSError("journal append made no progress")
                 view = view[written:]
             os.fsync(fd)
-        except Exception as append_error:
+        except BaseException as append_error:
             # Best-effort rollback keeps a failed append from leaving a
             # truncated JSON fragment at the end of the journal. If rollback
             # itself fails, preserve the original append error and make the
