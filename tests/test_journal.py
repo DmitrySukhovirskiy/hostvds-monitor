@@ -1,9 +1,12 @@
 """Synthetic tests for the append-only JSONL journal."""
 import json
+import multiprocessing
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from hostvds_monitor.journal import append_run_record, sanitize_run_record, validate_journal_path
 
@@ -29,6 +32,24 @@ RECORD = {
         "details": "must not be persisted",
     }],
 }
+
+
+def _append_fragmented_records(journal_path, worker_id, record_count, barrier):
+    real_write = os.write
+
+    def fragmented_write(fd, data):
+        time.sleep(0.001)
+        return real_write(fd, data[:7])
+
+    barrier.wait(timeout=15)
+    with patch("hostvds_monitor.journal.os.write", side_effect=fragmented_write):
+        for index in range(record_count):
+            record = {
+                **RECORD,
+                "task_id": f"worker-{worker_id}-{index}",
+                "target_results": [],
+            }
+            append_run_record(journal_path, record)
 
 
 class JournalTests(unittest.TestCase):
@@ -187,6 +208,87 @@ class JournalTests(unittest.TestCase):
                     append_run_record(path, RECORD)
 
             self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_rollback_failure_preserves_append_error_and_reports_uncertain_state(self):
+        for rollback_operation in ("ftruncate", "fsync"):
+            with self.subTest(operation=rollback_operation):
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "history.jsonl"
+                    append_run_record(path, RECORD)
+                    real_write = os.write
+                    calls = []
+
+                    def fail_after_partial_write(fd, data):
+                        calls.append(True)
+                        if len(calls) == 1:
+                            return real_write(fd, data[:13])
+                        raise OSError("synthetic append failure")
+
+                    rollback_patch = patch(
+                        f"hostvds_monitor.journal.os.{rollback_operation}",
+                        side_effect=OSError("synthetic rollback failure"),
+                    )
+                    with patch(
+                        "hostvds_monitor.journal.os.write",
+                        side_effect=fail_after_partial_write,
+                    ), rollback_patch:
+                        with self.assertRaises(OSError) as raised:
+                            append_run_record(path, RECORD)
+
+                    self.assertEqual(str(raised.exception), "synthetic append failure")
+                    notes = getattr(raised.exception, "__notes__", [])
+                    self.assertTrue(any(
+                        "journal rollback failed" in note
+                        and "synthetic rollback failure" in note
+                        and "may be inconsistent" in note
+                        for note in notes
+                    ))
+
+    def test_concurrent_process_appends_remain_complete_jsonl_records(self):
+        if "fork" not in multiprocessing.get_all_start_methods():
+            self.skipTest("fork-based process synchronization is unavailable")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.jsonl"
+            context = multiprocessing.get_context("fork")
+            worker_count = 4
+            records_per_worker = 8
+            barrier = context.Barrier(worker_count)
+            processes = [
+                context.Process(
+                    target=_append_fragmented_records,
+                    args=(str(path), worker_id, records_per_worker, barrier),
+                )
+                for worker_id in range(worker_count)
+            ]
+
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(timeout=30)
+
+            still_running = [process for process in processes if process.is_alive()]
+            for process in still_running:
+                process.terminate()
+                process.join(timeout=5)
+
+            self.assertFalse(still_running, "writer process did not finish")
+            self.assertTrue(
+                all(process.exitcode == 0 for process in processes),
+                [process.exitcode for process in processes],
+            )
+
+            content = path.read_text(encoding="utf-8")
+            self.assertTrue(content.endswith("\\n"))
+            lines = content.splitlines()
+            self.assertEqual(len(lines), worker_count * records_per_worker)
+            records = [json.loads(line) for line in lines]
+            expected_ids = {
+                f"worker-{worker_id}-{index}"
+                for worker_id in range(worker_count)
+                for index in range(records_per_worker)
+            }
+            self.assertEqual({record["task_id"] for record in records}, expected_ids)
 
     def test_rejects_relative_journal_path(self):
         with self.assertRaises(ValueError):
