@@ -14,6 +14,7 @@ from typing import Protocol, Sequence
 DROPBOX_TARGET_ID = "dropbox-tempfile-org"
 DROPBOX_TARGET_PATH = "/TempFile.org"
 DROPBOX_THRESHOLD_BYTES = 100_000_000
+_MAX_PAGINATION_PAGES = 10_000
 
 _ERROR_CODES = {
     "permission_denied",
@@ -22,6 +23,7 @@ _ERROR_CODES = {
     "rate_limited",
     "api_unavailable",
     "cursor_invalid",
+    "pagination_limit_exceeded",
     "unsupported_mount",
     "invalid_response",
 }
@@ -92,7 +94,7 @@ def _failed(code: str, details: str) -> DropboxMeasurementResult:
         provider="dropbox",
         target_id=DROPBOX_TARGET_ID,
         target_label=DROPBOX_TARGET_PATH,
-        status="incomplete" if code in {"rate_limited", "api_unavailable", "cursor_invalid"} else "failed",
+        status="incomplete" if code in {"rate_limited", "api_unavailable", "cursor_invalid", "pagination_limit_exceeded"} else "failed",
         measured_at_utc=_now_utc(),
         total_bytes=None,
         files_count=None,
@@ -117,8 +119,10 @@ def measure_dropbox_folder(client: DropboxClient) -> DropboxMeasurementResult:
         files_count = 0
         directories_count = 0
         seen_cursors = set()
+        pages_processed = 0
 
         while True:
+            pages_processed += 1
             if not isinstance(page, DropboxPage) or not isinstance(page.entries, (list, tuple)):
                 return _failed("invalid_response", "Dropbox returned an invalid metadata page.")
 
@@ -139,6 +143,8 @@ def measure_dropbox_folder(client: DropboxClient) -> DropboxMeasurementResult:
 
             if page.has_more is False:
                 break
+            if pages_processed >= _MAX_PAGINATION_PAGES:
+                return _failed("pagination_limit_exceeded", "Dropbox pagination exceeded the configured safety limit.")
             if page.has_more is not True or not isinstance(page.cursor, str) or not page.cursor:
                 return _failed("invalid_response", "Dropbox pagination metadata is incomplete.")
             if page.cursor in seen_cursors:
