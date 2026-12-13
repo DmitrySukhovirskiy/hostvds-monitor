@@ -140,6 +140,8 @@ def load_task_registry(path: str | Path) -> dict[str, Any]:
             data = json.load(handle, object_pairs_hook=_reject_duplicate_json_keys)
     except ConfigError:
         raise
+    except RecursionError as exc:
+        raise ConfigError("JSON registry nesting exceeds the parser limit") from exc
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ConfigError(f"cannot read valid UTF-8 JSON registry: {exc}") from exc
     return validate_task_registry(data)

@@ -119,6 +119,13 @@ class ValidateRegistryTests(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 load_task_registry(path)
 
+    def test_rejects_excessively_nested_json_without_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tasks.json"
+            path.write_text("[" * 10000 + "0" + "]" * 10000, encoding="utf-8")
+            with self.assertRaisesRegex(ConfigError, "nesting exceeds"):
+                load_task_registry(path)
+
 
 if __name__ == "__main__":
     unittest.main()
