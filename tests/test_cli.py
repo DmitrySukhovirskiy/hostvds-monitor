@@ -97,6 +97,38 @@ class ReadOnlyCliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("Error:", stderr.getvalue())
 
+    def test_report_rejects_duplicate_json_keys_at_root_and_nested_levels(self):
+        nested_record = {
+            **RUN_RECORD,
+            "target_results": [{
+                "provider": "vps",
+                "target_id": "vps-temp-convert",
+                "status": "skipped",
+            }],
+        }
+        documents = (
+            json.dumps(RUN_RECORD).replace(
+                '"task_id": "TASK-TEST-001"',
+                '"task_id": "TASK-TEST-001", "task_id": "TASK-OTHER"',
+                1,
+            ),
+            json.dumps(nested_record).replace(
+                '"status": "skipped"',
+                '"status": "skipped", "status": "success"',
+                1,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, document in enumerate(documents):
+                with self.subTest(index=index):
+                    record = Path(directory) / f"run-{index}.json"
+                    record.write_text(document, encoding="utf-8")
+                    stderr = io.StringIO()
+                    with contextlib.redirect_stderr(stderr):
+                        code = main(["report", "--input", str(record)])
+                    self.assertEqual(code, 2)
+                    self.assertIn("duplicate JSON object key", stderr.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
