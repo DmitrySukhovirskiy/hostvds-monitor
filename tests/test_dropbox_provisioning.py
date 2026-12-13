@@ -312,7 +312,9 @@ class DropboxProvisioningTests(unittest.TestCase):
             )
         self.assertEqual(result, 2)
         self.assertEqual(errors, ["Error: dropbox_scope_not_confirmed"])
-        self.assertEqual(output, [])
+        self.assertEqual(len(output), 1)
+        self.assertIn("Before continuing", output[0])
+        self.assertFalse(any("https://" in line for line in output))
         exchange.assert_not_called()
         write.assert_not_called()
 
