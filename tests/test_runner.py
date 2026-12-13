@@ -127,8 +127,8 @@ class TaskRunnerTests(unittest.TestCase):
     def test_success_result_rejects_invalid_timestamp(self):
         for timestamp in (
             "not-a-timestamp",
-            "2026-01-01\\n00:00:00Z",
-            "2026-01-01\\t00:00:00Z",
+            "2026-01-01\n00:00:00Z",
+            "2026-01-01\t00:00:00Z",
             "2026-01-01 00:00:00Z",
             "2026-01-01X00:00:00Z",
         ):

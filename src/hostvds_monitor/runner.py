@@ -7,8 +7,8 @@ provider adapters. Missing adapters are reported as failures, never as zero.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, is_dataclass
-import re
 from datetime import datetime, timezone
+import re
 from typing import Any, Callable, Mapping
 
 
@@ -17,7 +17,7 @@ def _utc_now() -> str:
 
 
 _UTC_TIMESTAMP_PATTERN = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?Z"
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z"
 )
 
 
