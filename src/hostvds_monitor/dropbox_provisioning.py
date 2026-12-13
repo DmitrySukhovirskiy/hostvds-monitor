@@ -173,8 +173,12 @@ def _write_credentials(
             runner = pwd.getpwnam(_RUNNER_USERNAME)
         except KeyError:
             raise DropboxProvisioningError("runner_account_unavailable") from None
-    if not all(isinstance(value, str) and value and value == value.strip()
-               for value in (app_key, app_secret, refresh_token)):
+    if runner.pw_uid == 0:
+        raise DropboxProvisioningError("runner_account_invalid")
+    if not all(
+        isinstance(value, str) and value and value == value.strip()
+        for value in (app_key, app_secret, refresh_token)
+    ):
         raise DropboxProvisioningError("credentials_input_invalid")
 
     parent_fd = _open_parent_directory(path, runner.pw_gid)
@@ -285,6 +289,8 @@ def main(
 
     try:
         runner = pwd.getpwnam(_RUNNER_USERNAME)
+        if runner.pw_uid == 0:
+            raise DropboxProvisioningError("runner_account_invalid")
         _check_destination(_CREDENTIAL_PATH, runner.pw_gid)
         app_key = input_fn("Dropbox App key: ")
         app_secret = secret_input("Dropbox App secret (input hidden): ")
