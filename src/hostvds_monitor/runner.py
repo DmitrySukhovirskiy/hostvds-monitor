@@ -2,7 +2,7 @@
 
 This module never discovers adapters, reads configuration files, accesses the
 network, or performs monitoring by itself. A caller must explicitly supply
-provider adapters.
+provider adapters. Missing adapters are reported as failures, never as zero.
 """
 from __future__ import annotations
 
