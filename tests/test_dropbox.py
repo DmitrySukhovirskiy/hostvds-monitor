@@ -66,6 +66,36 @@ class DropboxAdapterTests(unittest.TestCase):
         self.assertEqual(result.directories_count, 1)
         self.assertEqual(client.cursors, ["cursor-1", "cursor-2"])
 
+    def test_repeated_cursor_stops_pagination_without_partial_total(self):
+        client = FakeDropboxClient([
+            DropboxPage([DropboxEntry("a", "file", 10)], "cursor-1", True),
+            DropboxPage([DropboxEntry("b", "file", 20)], "cursor-1", True),
+        ])
+
+        result = measure_dropbox_folder(client)
+
+        self.assertEqual(result.status, "incomplete")
+        self.assertEqual(result.error_code, "cursor_invalid")
+        self.assertIsNone(result.total_bytes)
+        self.assertIsNone(result.files_count)
+        self.assertIsNone(result.threshold_exceeded)
+        self.assertEqual(client.cursors, ["cursor-1"])
+
+    def test_cursor_cycle_stops_before_reusing_cursor(self):
+        client = FakeDropboxClient([
+            DropboxPage([DropboxEntry("a", "file", 10)], "cursor-a", True),
+            DropboxPage([DropboxEntry("b", "file", 20)], "cursor-b", True),
+            DropboxPage([DropboxEntry("c", "file", 30)], "cursor-a", True),
+        ])
+
+        result = measure_dropbox_folder(client)
+
+        self.assertEqual(result.status, "incomplete")
+        self.assertEqual(result.error_code, "cursor_invalid")
+        self.assertIsNone(result.total_bytes)
+        self.assertIsNone(result.threshold_exceeded)
+        self.assertEqual(client.cursors, ["cursor-a", "cursor-b"])
+
     def test_permission_denied_has_no_false_zero(self):
         client = FakeDropboxClient(initial_error=DropboxAPIError("permission_denied"))
         result = measure_dropbox_folder(client)
