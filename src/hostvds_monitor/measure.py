@@ -30,6 +30,10 @@ def measure_directory_size(root: str | Path, *, allowed_root: str | Path) -> Dir
     Both paths are local filesystem paths. root must be within allowed_root.
     The allowed root is resolved as the trusted test boundary; every component
     below it is opened with O_NOFOLLOW. Symlink entries are counted and skipped.
+
+    The traversal stack contains relative path tuples rather than open file
+    descriptors. Each directory is opened and scanned independently, keeping
+    descriptor usage bounded even when a directory has many subdirectories.
     """
     if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
         raise DirectoryMeasurementError("safe no-follow directory opens are unsupported")
@@ -42,78 +46,60 @@ def measure_directory_size(root: str | Path, *, allowed_root: str | Path) -> Dir
         raise DirectoryMeasurementError("root must be an existing path inside allowed_root") from exc
 
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    open_fds: set[int] = set()
+    pending = [relative.parts]
+    total_bytes = 0
+    files_count = 0
+    directories_count = 0
+    skipped_symlinks = 0
 
-    def open_directory(name: str, parent_fd: int | None = None) -> int:
+    while pending:
+        relative_parts = pending.pop()
+        directory_fd: int | None = None
         try:
-            if parent_fd is None:
-                fd = os.open(name, flags)
-            else:
-                fd = os.open(name, flags, dir_fd=parent_fd)
-        except OSError as exc:
-            raise DirectoryMeasurementError(f"cannot safely open directory: {name}") from exc
-        open_fds.add(fd)
-        return fd
-
-    try:
-        current_fd = open_directory(str(boundary))
-        for part in relative.parts:
-            if part in ("", "."):
-                continue
-            if part == "..":
-                raise DirectoryMeasurementError("root escapes allowed_root")
-            next_fd = open_directory(part, current_fd)
-            os.close(current_fd)
-            open_fds.discard(current_fd)
-            current_fd = next_fd
-
-        total_bytes = 0
-        files_count = 0
-        directories_count = 1
-        skipped_symlinks = 0
-        pending = [current_fd]
-
-        while pending:
-            directory_fd = pending.pop()
-            try:
-                try:
-                    names = os.listdir(directory_fd)
-                except OSError as exc:
-                    raise DirectoryMeasurementError("cannot list a directory safely") from exc
-
-                for name in names:
-                    try:
-                        info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-                    except OSError as exc:
-                        raise DirectoryMeasurementError(f"cannot inspect entry: {name}") from exc
-
-                    if stat.S_ISLNK(info.st_mode):
-                        skipped_symlinks += 1
-                    elif stat.S_ISREG(info.st_mode):
-                        total_bytes += info.st_size
-                        files_count += 1
-                    elif stat.S_ISDIR(info.st_mode):
-                        child_fd = open_directory(name, directory_fd)
-                        pending.append(child_fd)
-                        directories_count += 1
-                    # Sockets, devices, and other special files are not counted.
-            finally:
+            directory_fd = os.open(str(boundary), flags)
+            for part in relative_parts:
+                if part in ("", "."):
+                    continue
+                if part == "..":
+                    raise DirectoryMeasurementError("root escapes allowed_root")
+                next_fd = os.open(part, flags, dir_fd=directory_fd)
                 os.close(directory_fd)
-                open_fds.discard(directory_fd)
+                directory_fd = next_fd
 
-        return DirectorySize(
-            total_bytes=total_bytes,
-            files_count=files_count,
-            directories_count=directories_count,
-            skipped_symlinks=skipped_symlinks,
-        )
-    except DirectoryMeasurementError:
-        raise
-    except OSError as exc:
-        raise DirectoryMeasurementError("directory measurement failed") from exc
-    finally:
-        for fd in open_fds:
+            directories_count += 1
             try:
-                os.close(fd)
-            except OSError:
-                pass
+                with os.scandir(directory_fd) as entries:
+                    for entry in entries:
+                        name = entry.name
+                        try:
+                            info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                        except OSError as exc:
+                            raise DirectoryMeasurementError("cannot inspect entry safely") from exc
+
+                        if stat.S_ISLNK(info.st_mode):
+                            skipped_symlinks += 1
+                        elif stat.S_ISREG(info.st_mode):
+                            total_bytes += info.st_size
+                            files_count += 1
+                        elif stat.S_ISDIR(info.st_mode):
+                            pending.append(relative_parts + (name,))
+                        # Sockets, devices, and other special files are not counted.
+            except OSError as exc:
+                raise DirectoryMeasurementError("cannot list a directory safely") from exc
+        except DirectoryMeasurementError:
+            raise
+        except OSError as exc:
+            raise DirectoryMeasurementError("cannot safely open directory") from exc
+        finally:
+            if directory_fd is not None:
+                try:
+                    os.close(directory_fd)
+                except OSError:
+                    pass
+
+    return DirectorySize(
+        total_bytes=total_bytes,
+        files_count=files_count,
+        directories_count=directories_count,
+        skipped_symlinks=skipped_symlinks,
+    )
