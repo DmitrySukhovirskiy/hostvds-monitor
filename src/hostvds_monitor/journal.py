@@ -72,6 +72,27 @@ def sanitize_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         measured_at = clean.get("measured_at_utc")
         if measured_at is not None and not _valid_timestamp(measured_at):
             raise ValueError("invalid measured_at_utc")
+        if clean["status"] == "success":
+            if not isinstance(clean.get("provider"), str) or not clean["provider"]:
+                raise ValueError("successful target requires provider")
+            if not isinstance(clean.get("target_id"), str) or not clean["target_id"]:
+                raise ValueError("successful target requires target_id")
+            if not _valid_timestamp(measured_at):
+                raise ValueError("successful target requires a valid UTC measured_at_utc")
+            for key in ("total_bytes", "files_count", "directories_count", "skipped_symlinks"):
+                value = clean.get(key)
+                if type(value) is not int or value < 0:
+                    raise ValueError(f"successful target requires non-negative integer {key}")
+            threshold = clean.get("threshold_bytes")
+            if type(threshold) is not int or threshold <= 0:
+                raise ValueError("successful target requires a positive integer threshold_bytes")
+            exceeded = clean.get("threshold_exceeded")
+            if type(exceeded) is not bool:
+                raise ValueError("successful target requires boolean threshold_exceeded")
+            if exceeded is not (clean["total_bytes"] > threshold):
+                raise ValueError("successful target threshold_exceeded is inconsistent")
+            if clean.get("error_code") is not None:
+                raise ValueError("successful target cannot have an error_code")
         clean_targets.append(clean)
     return {
         "task_id": record["task_id"],
