@@ -143,6 +143,66 @@ class DropboxSDKNormalizationTests(unittest.TestCase):
         self.assertEqual(map_dropbox_exception(TaggedApiError()),
                          "target_not_found")
 
+    def test_nested_error_unions_are_walked_recursively(self):
+        class LookupErrorUnion:
+            def is_not_found(self):
+                return True
+
+        class PathErrorUnion:
+            _tag = "lookup"
+
+            def get_lookup(self):
+                return LookupErrorUnion()
+
+        class ListFolderErrorUnion:
+            _tag = "path"
+
+            def get_path(self):
+                return PathErrorUnion()
+
+        class ApiError:
+            def __init__(self, nested):
+                self.error = nested
+
+        class TaggedApiError(Exception):
+            def __init__(self, nested):
+                self.error = ApiError(nested)
+
+        self.assertEqual(
+            map_dropbox_exception(TaggedApiError(ListFolderErrorUnion())),
+            "target_not_found",
+        )
+
+    def test_nested_error_traversal_handles_cycles(self):
+        class LookupErrorUnion:
+            def is_restricted_content(self):
+                return True
+
+        class PathErrorUnion:
+            _tag = "lookup"
+
+            def __init__(self, nested):
+                self.nested = nested
+
+            def get_lookup(self):
+                return self.nested
+
+        class ApiError:
+            def __init__(self, nested):
+                self.error = self
+                self.path = nested
+
+        class TaggedApiError(Exception):
+            def __init__(self, nested):
+                self.error = ApiError(nested)
+
+        self.assertEqual(
+            map_dropbox_exception(
+                TaggedApiError(PathErrorUnion(LookupErrorUnion()))
+            ),
+            "permission_denied",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

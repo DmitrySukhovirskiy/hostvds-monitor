@@ -114,15 +114,26 @@ def _union_is(value: Any, tag: str) -> bool:
 
 
 def _nested_error_values(error: Any) -> list[Any]:
-    values = [error]
-    for value in tuple(values):
+    """Walk nested SDK error unions without looping on cyclic object graphs."""
+    values: list[Any] = []
+    pending = [error]
+    seen: set[int] = set()
+
+    while pending:
+        value = pending.pop()
+        if value is None or id(value) in seen:
+            continue
+        seen.add(id(value))
+        values.append(value)
+
         for field in ("error", "path", "reason"):
             nested = _read(value, field)
             if nested is not None and nested is not value:
-                values.append(nested)
+                pending.append(nested)
 
         # Dropbox SDK generated unions store their active value behind a
-        # get_<tag>() method rather than a public field.
+        # get_<tag>() method rather than a public field. The returned union
+        # can itself contain another union, so keep traversing recursively.
         tag = _read(value, "_tag")
         getter = getattr(value, f"get_{tag}", None) if isinstance(tag, str) else None
         if callable(getter):
@@ -131,7 +142,8 @@ def _nested_error_values(error: Any) -> list[Any]:
             except Exception:
                 nested = None
             if nested is not None and nested is not value:
-                values.append(nested)
+                pending.append(nested)
+
     return values
 
 
