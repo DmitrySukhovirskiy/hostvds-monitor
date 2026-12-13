@@ -11,6 +11,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import stat
 from datetime import datetime
 from pathlib import Path
@@ -26,12 +27,17 @@ _STATUSES = {"success", "failed", "skipped", "interrupted"}
 _TARGET_STATUSES = {"success", "failed", "incomplete", "skipped"}
 
 
+_UTC_TIMESTAMP_PATTERN = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?Z"
+)
+
+
 def _valid_timestamp(value: Any) -> bool:
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or _UTC_TIMESTAMP_PATTERN.fullmatch(value) is None:
         return False
     try:
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return value.endswith("Z")
+        datetime.fromisoformat(value[:-1] + "+00:00")
+        return True
     except ValueError:
         return False
 

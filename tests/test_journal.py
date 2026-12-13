@@ -179,6 +179,9 @@ class JournalTests(unittest.TestCase):
     def test_success_target_rejects_invalid_measurement_values(self):
         invalid_cases = (
             ("measured_at_utc", "2026-12-13T00:00:01+03:00"),
+            ("measured_at_utc", "2026-12-13\\n00:00:01Z"),
+            ("measured_at_utc", "2026-12-13\\t00:00:01Z"),
+            ("measured_at_utc", "2026-12-13 00:00:01Z"),
             ("total_bytes", True),
             ("files_count", -1),
             ("directories_count", False),
