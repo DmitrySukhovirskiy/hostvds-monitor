@@ -13,7 +13,7 @@ The adapter accepts a client implementing only:
 
 The client returns normalized `DropboxPage` and `DropboxEntry` records. A future SDK wrapper must translate provider responses into these records and must not expose raw API payloads to the monitoring layer.
 
-The adapter always requests the fixed `/TempFile.org` target recursively. The caller supplies a positive integer `threshold_bytes`; the adapter does not hard-code a threshold. The production composition derives this effective threshold from the configured base plus 95% of verified free Dropbox account space. The task registry cannot override the path. Deleted entries are ignored; folders contribute no bytes; file sizes must be non-negative integers. Mounted/shared-folder boundaries fail closed as unsupported.
+The adapter always requests the fixed `/TempFile.org` target recursively. The caller supplies a positive integer `threshold_bytes`; the adapter does not hard-code a threshold. The production composition derives this effective threshold from the configured base plus 95% of verified free Dropbox account space. The task registry cannot override the path. Deleted entries fail closed as `concurrent_change`; folders contribute no bytes; file sizes must be non-negative integers. Mounted/shared-folder boundaries fail closed as unsupported.
 
 ## Pagination and completeness
 
