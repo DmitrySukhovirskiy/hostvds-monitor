@@ -36,7 +36,7 @@ The implemented composition layer validates the complete registry, selects one e
 7. Return a JSON-serializable run result.
 8. The optional library workflow can accept that result, append its sanitized form to a caller-selected journal, and render the deterministic report. A journal failure is reported separately and does not rewrite the measurement outcome.
 
-The coordinator itself remains free of persistence and reporting side effects. The existing read-only CLI does not call the workflow. The separate `hostvds-monitor-manual` entry point invokes the confirmation-gated runner for one task only; it is not scheduled.
+The coordinator itself remains free of persistence and reporting side effects. The existing read-only CLI does not call the workflow. The separate `hostvds-monitor-manual` entry point invokes the confirmation-gated runner for one task only; it is not scheduled. Its optional `--dropbox-threshold-bytes` override applies only to that invocation and the Dropbox target.
 
 An adapter exception is converted to a sanitized `adapter_error`. Non-success adapter results never retain a numeric size or threshold comparison.
 
@@ -49,7 +49,7 @@ Purpose: check the total size of two locations independently:
 - VPS: `/srv/temp-convert/`
 - Dropbox: `/TempFile.org`
 
-Threshold: `100000000` bytes for each location separately. The check is read-only and report-only. It must not delete, move, rename, or modify files.
+The VPS threshold remains fixed at `100000000` bytes. The Dropbox `/TempFile.org` base threshold is independently configurable in the task registry (default `104857600` bytes = 100 MiB); `--dropbox-threshold-bytes` may override that base for one manual invocation only. Before scanning, production composition calls `users_get_space_usage()` and calculates `base + floor(95% * verified_free_bytes)`. Team accounts without a per-member cap use team free space. If a per-member cap exists, the API exposes member usage only as a cached field without a freshness timestamp; the provider fails closed and skips the folder scan. If quota lookup or validation fails, the folder scan is skipped. The override is applied to an in-memory copy and is never persisted. The check is read-only and report-only; it must not delete, move, rename, or modify files.
 
 The example registry remains disabled by default. The metadata-only Dropbox measurement, SDK adapter, strict credential-file loader, SDK client-construction helper, and fixed production composition are implemented and covered by synthetic tests. The manual command validates credentials and constructs the client only after explicit confirmation and preflight; the actual Dropbox API request occurs only when the Dropbox provider runs. No OAuth consent or live Dropbox access has been performed or authorized.
 
@@ -61,14 +61,14 @@ The repository contains:
 - `src/hostvds_monitor/cli.py` and `__main__.py` — read-only CLI entry point.
 - `src/hostvds_monitor/measure.py` — local no-follow directory measurement.
 - `src/hostvds_monitor/vps.py` — fixed-scope VPS adapter.
-- `src/hostvds_monitor/dropbox.py` — metadata-only Dropbox folder measurement and pagination contract.
+- `src/hostvds_monitor/dropbox.py` — metadata-only Dropbox folder measurement, pagination, and caller-supplied per-run threshold.
 - `src/hostvds_monitor/dropbox_sdk.py` — normalization of SDK-shaped metadata and sanitized errors.
 - `src/hostvds_monitor/dropbox_sdk_client.py` — fixed-path adapter around an explicitly injected SDK-shaped client.
 - `src/hostvds_monitor/runner.py` — adapter-injected task coordinator.
 - `src/hostvds_monitor/composition.py` — complete-registry validation and exact one-task composition.
 - `src/hostvds_monitor/manual_runner.py` — confirmation-gated one-shot runner orchestration.
 - `src/hostvds_monitor/manual_entrypoint.py` — separate `hostvds-monitor-manual` console entry point; the existing read-only CLI is unchanged.
-- `src/hostvds_monitor/production.py` — fixed production adapter composition, explicit hostname guard, credential preflight, and lazy Dropbox client lifecycle.
+- `src/hostvds_monitor/production.py` — fixed production adapter composition, `dc-agent` effective-username and hostname guards, credential preflight, and lazy Dropbox client lifecycle.
 - `src/hostvds_monitor/dropbox_credentials.py` — no-follow private credential-file loader and Dropbox SDK client constructor.
 - `src/hostvds_monitor/workflow.py` — explicit journal-and-report workflow.
 - `src/hostvds_monitor/journal.py` — append-only JSONL serialization and sanitized persistence helper.
@@ -85,7 +85,7 @@ The existing `hostvds-monitor` CLI exposes only three read-only subcommands:
 - `validate` loads and validates a registry.
 - `report` reads an existing run-record JSON file and prints a sanitized deterministic report.
 
-The existing read-only CLI does not import/select adapters, call `run_task` or the journal workflow, perform measurements, connect to VPS/Dropbox, write files, append to the journal, or schedule tasks. There is deliberately no task-execution subcommand in that CLI. The separate `hostvds-monitor-manual` command requires explicit `--config`, `--task-id`, `--journal`, `--credentials`, and `--confirm`; it refuses to compose production adapters when running as root or unless the hostname is exactly `server-r4ho75`. The example registry is disabled by default. This command is not deployed or authorized for a live run.
+The existing read-only CLI does not import/select adapters, call `run_task` or the journal workflow, perform measurements, connect to VPS/Dropbox, write files, append to the journal, or schedule tasks. There is deliberately no task-execution subcommand in that CLI. The separate `hostvds-monitor-manual` command requires explicit `--config`, `--task-id`, `--journal`, `--credentials`, and `--confirm`; it refuses to compose production adapters when running as root, unless the effective OS username is exactly `dc-agent`, or unless the hostname is exactly `server-r4ho75`. The example registry is disabled by default. This command is not deployed or authorized for a live run.
 
 ## 8. Technology boundaries
 
@@ -140,7 +140,7 @@ Implemented in source and covered by synthetic tests:
 - Strict Dropbox credential-file loading with no-follow path traversal, owner/mode/link-count/size checks, duplicate-key rejection, and sanitized errors.
 - Pinned Dropbox SDK runtime dependency and SDK client-construction helper.
 - Fixed production adapter composition; Dropbox client construction is lazy and the client is closed after its scan when supported.
-- Separate `hostvds-monitor-manual` one-shot command with mandatory confirmation, explicit inputs, exact task preflight, and hostname guard.
+- Separate `hostvds-monitor-manual` one-shot command with mandatory confirmation, explicit inputs, exact task preflight, and `dc-agent` identity plus hostname guards.
 - GitHub Actions unit-test workflow with `contents: read` only.
 
 Not implemented:

@@ -17,11 +17,14 @@ The runner requires all of these arguments:
 - `--task-id ID`: one exact task identifier; no run-all mode, wildcard, or default task.
 - `--journal PATH`: one explicit append-only journal path; no default path and no automatic parent-directory creation.
 - `--credentials PATH`: one explicit private Dropbox credential JSON file path; no default path or environment fallback.
+- Optional `--dropbox-threshold-bytes N`: positive integer one-run override of the configured/base Dropbox threshold in bytes; if omitted, the Dropbox target's registry value is used. The effective threshold is then calculated from verified free Dropbox quota as `base + floor(95% * free_bytes)`. It never changes the VPS threshold.
 - `--confirm`: mandatory affirmative execution switch. Without it, the process must stop before reading credentials, constructing adapters, or calling providers.
 
-No positional ambiguity, environment-variable override, interactive default-yes prompt, or task-controlled executable/module path is permitted. The command rejects unknown options and duplicate/conflicting inputs.
+No positional ambiguity, environment-variable override, interactive default-yes prompt, or task-controlled executable/module path is permitted. The command rejects unknown options and duplicate/conflicting inputs. The one-run override is applied only to an in-memory copy of the selected task and is never written to the registry or retained.
 
 The command is registered separately as `hostvds-monitor-manual`; the existing `hostvds-monitor` command remains unchanged and read-only.
+
+The production code rejects effective UID 0, resolves the effective UID through the operating system account database, and requires the resolved username to be exactly `dc-agent`. It also checks the exact hostname `server-r4ho75`. The numeric UID is intentionally resolved at runtime rather than hardcoded; a missing UID mapping or any other username is rejected before hostname validation or credential access. This pins the process identity by account name but does not prove that the account exists on the deployment VPS or has the required filesystem permissions; those remain separate deployment preflight checks.
 
 ## Required preflight order
 
@@ -33,9 +36,9 @@ Before any provider callable is invoked:
 4. Reject unknown, disabled, or unsupported task selections before adapter construction.
 5. Verify the selected task is the approved read-only directory-size operation and that its provider/target/path/threshold pairs exactly match the fixed contract.
 6. Verify the explicit journal destination is configured and safe under the local policy. Do not create directories or change permissions as a side effect.
-7. Reject effective UID 0; the runner must not execute as root. Then verify the execution hostname is exactly `server-r4ho75`; reject any other host before reading credentials or invoking providers. The hostname check is an accidental-misuse guard, not a cryptographic host identity.
+7. Reject effective UID 0; resolve that UID with the operating system account database and require the exact username `dc-agent`. Reject an unmapped UID or any other username before hostname validation, credential reads, or provider calls. Then verify the execution hostname is exactly `server-r4ho75`. The hostname check is an accidental-misuse guard, not a cryptographic host identity.
 8. Validate the explicitly supplied Dropbox credential file using no-follow path traversal, ownership/mode/link-count/size checks, and strict JSON validation. Do not create or change the file.
-9. Construct only the fixed, reviewed adapters in code. The Dropbox SDK client is created lazily when the Dropbox provider runs and closed after the scan when supported. Never import modules, instantiate classes, or execute commands named by registry data.
+9. Construct only the fixed, reviewed adapters in code. The Dropbox SDK client is created lazily when the Dropbox provider runs and closed after the scan when supported. Before listing `/TempFile.org`, it calls `users_get_space_usage()` (OAuth scope `account_info.read`), validates the quota response, and derives the temporary threshold. If quota is unavailable or malformed, or a team member cap relies on cached member usage without a freshness timestamp, the Dropbox scan is skipped and the target fails with `quota_unavailable`. Never import modules, instantiate classes, or execute commands named by registry data.
 10. Execute that one task once, with no automatic retry.
 
 A missing/invalid input, failed preflight, or absent confirmation must produce a non-zero exit and must not invoke either provider or append a run record.
@@ -73,6 +76,8 @@ The implementation uses synthetic fixtures/fake adapters and must continue to pr
 - invalid registry, invalid journal path, wrong hostname, or invalid credential file means zero provider calls;
 - unknown/disabled task ID means zero provider calls;
 - exact task selection invokes only the two fixed providers once each;
+- an optional Dropbox base-threshold override affects only that invocation and Dropbox target; the original registry file remains unchanged, and the next invocation without the flag uses its configured value; the effective threshold also uses only verified free Dropbox quota for that invocation;
+- zero, negative, malformed, or duplicate threshold overrides are rejected before adapter construction;
 - task JSON cannot select modules, commands, paths, or additional providers;
 - failure of one provider does not suppress the other provider's independent result;
 - incomplete/denied results never become zero;

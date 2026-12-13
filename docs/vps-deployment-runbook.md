@@ -8,9 +8,9 @@
 Do not start deployment until each item has been explicitly approved:
 
 1. Confirm the Dropbox account and the exact identity/location of /TempFile.org.
-2. Decide the Dropbox app access type and approve the residual access risk. Request only files.metadata.read; do not request content, write, sharing, or account-management scopes.
+2. Decide the Dropbox app access type and approve the residual access risk. Request `files.metadata.read` for `/TempFile.org` metadata and `account_info.read` for the read-only quota lookup. Do not request content, write, sharing, or team-management scopes.
 3. Complete OAuth consent through Dropbox's official flow.
-4. Confirm the runner identity. Existing dc-agent is a candidate, but verify it and its effective UID before use; never run the runner as root.
+4. The approved runner identity is `dc-agent`. Verify that this account exists on the target VPS and that the process resolves to that exact username at runtime; the code rejects root and every other username. Never run the runner as root.
 5. Approve a read-only permission check for that identity against /srv/temp-convert/.
 6. Approve package installation, directory provisioning, and the exact journal/credential paths.
 7. Approve one first live run separately. A timer requires a further, separate decision.
@@ -34,7 +34,7 @@ The credential loader requires the credential file owner to match the effective 
 
 The existing /var/lib/task-state/ tree is separately protected and root-owned. Do not repurpose it, relax its permissions, or place the unprivileged runner journal inside it. The proposed /var/lib/hostvds-monitor/ is a separate directory and must only be created after approval.
 
-The proposed ownership assumes the dc-agent account and group are confirmed to exist and are selected as the runner identity. If either assumption is false, stop and revise this plan before provisioning.
+The proposed ownership assumes the approved `dc-agent` account and group exist. Verify both on the target VPS before provisioning; if either is absent, stop and revise the plan. The runner code independently enforces the effective username `dc-agent`.
 
 ## 3. Installation and execution order
 

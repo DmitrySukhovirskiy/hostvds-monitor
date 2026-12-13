@@ -21,7 +21,7 @@
           "target_id": "dropbox-tempfile-org",
           "provider": "dropbox",
           "path": "/TempFile.org",
-          "threshold_bytes": 100000000
+          "threshold_bytes": 104857600
         }
       ],
       "on_threshold_exceeded": "report_only",
