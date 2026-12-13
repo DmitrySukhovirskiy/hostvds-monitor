@@ -122,6 +122,72 @@ class JournalTests(unittest.TestCase):
             finally:
                 os.chmod(root, 0o700)
 
+
+    def test_rejects_non_boolean_threshold_exceeded(self):
+        for invalid in (0, 1, "false"):
+            with self.subTest(value=invalid):
+                bad = {
+                    **RECORD,
+                    "target_results": [{
+                        **RECORD["target_results"][0],
+                        "threshold_exceeded": invalid,
+                    }],
+                }
+                with self.assertRaises(ValueError):
+                    sanitize_run_record(bad)
+
+    def test_unhashable_status_values_raise_value_error(self):
+        with self.assertRaises(ValueError):
+            sanitize_run_record({**RECORD, "status": []})
+        bad = {
+            **RECORD,
+            "target_results": [{**RECORD["target_results"][0], "status": []}],
+        }
+        with self.assertRaises(ValueError):
+            sanitize_run_record(bad)
+
+    def test_append_completes_short_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.jsonl"
+            real_write = os.write
+            calls = []
+
+            def short_write(fd, data):
+                calls.append(len(data))
+                if len(calls) == 1:
+                    return real_write(fd, data[:17])
+                return real_write(fd, data)
+
+            from unittest.mock import patch
+            with patch("hostvds_monitor.journal.os.write", side_effect=short_write):
+                append_run_record(path, RECORD)
+
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1)
+            self.assertEqual(json.loads(lines[0])["task_id"], "VPS-DAILY-001")
+            self.assertGreater(len(calls), 1)
+
+    def test_failed_partial_append_rolls_back_to_previous_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.jsonl"
+            append_run_record(path, RECORD)
+            original = path.read_text(encoding="utf-8")
+            real_write = os.write
+            calls = []
+
+            def fail_after_partial_write(fd, data):
+                calls.append(True)
+                if len(calls) == 1:
+                    return real_write(fd, data[:13])
+                raise OSError("synthetic disk write failure")
+
+            from unittest.mock import patch
+            with patch("hostvds_monitor.journal.os.write", side_effect=fail_after_partial_write):
+                with self.assertRaises(OSError):
+                    append_run_record(path, RECORD)
+
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
     def test_rejects_relative_journal_path(self):
         with self.assertRaises(ValueError):
             validate_journal_path("history.jsonl")
