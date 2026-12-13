@@ -44,3 +44,37 @@ The Dropbox SDK is now a pinned runtime dependency (`dropbox==12.2.5`), not mere
 - Selecting a server path/owner, provisioning it, creating an app, granting consent, performing a live metadata request, and deploying the runner remain separate approval gates.
 
 Synthetic tests use temporary private files and fake client factories. They do not read real credentials or make network requests.
+
+
+## Interactive provisioning helper (code-only implementation)
+
+The separate `hostvds-monitor-provision-dropbox` command is implemented for a
+future, explicitly approved provisioning session. It is not part of either
+monitoring CLI and has not been installed or executed on the VPS.
+
+- Run only from a trusted interactive root terminal after the proposed
+  `/etc/hostvds-monitor/` directory exists with owner `root:dc-agent` and
+  mode `0750`. Root is used only to create the protected file and assign its
+  owner; the monitoring runner remains the unprivileged `dc-agent` account.
+- The helper refuses non-root execution, non-interactive terminals, missing
+  runner accounts, unsafe parent directories, and an existing destination.
+  It does not create directories, overwrite credentials, or change parent
+  directory permissions.
+- It prompts for the public App Key, hides App Secret input, prints a Dropbox
+  authorization URL for the user to open, then hides the one-time authorization
+  code input. No secret or code is accepted in command-line arguments.
+- The authorization request asks for offline access and exactly
+  `account_info.read` plus `files.metadata.read`; no redirect URI is used.
+  The helper exchanges the code only at Dropbox's OAuth token endpoint. It
+  does not call Dropbox account, quota, or file metadata APIs.
+- The refresh token is never printed. The helper creates the destination with
+  exclusive/no-follow semantics, verifies a single-link regular file owned by
+  `dc-agent:dc-agent` with mode `0600`, and refuses to replace an existing
+  file. The protected parent remains root-managed. Error output is reduced to
+  stable codes and does not include provider response bodies or exception text.
+- The existing credential loader remains responsible for validating the file
+  again when the monitoring runner is later invoked.
+
+This command's code and synthetic tests do not authorize running it, granting
+OAuth consent, generating/using the App Secret, creating the credential file,
+or making a live monitoring request. Each remains a separate approval gate.
