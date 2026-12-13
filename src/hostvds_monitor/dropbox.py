@@ -116,6 +116,7 @@ def measure_dropbox_folder(client: DropboxClient) -> DropboxMeasurementResult:
         total_bytes = 0
         files_count = 0
         directories_count = 0
+        seen_cursors = set()
 
         while True:
             if not isinstance(page, DropboxPage) or not isinstance(page.entries, (list, tuple)):
@@ -140,6 +141,9 @@ def measure_dropbox_folder(client: DropboxClient) -> DropboxMeasurementResult:
                 break
             if page.has_more is not True or not isinstance(page.cursor, str) or not page.cursor:
                 return _failed("invalid_response", "Dropbox pagination metadata is incomplete.")
+            if page.cursor in seen_cursors:
+                return _failed("cursor_invalid", "Dropbox pagination returned a repeated cursor.")
+            seen_cursors.add(page.cursor)
             page = client.list_folder_continue(page.cursor)
 
         return DropboxMeasurementResult(
