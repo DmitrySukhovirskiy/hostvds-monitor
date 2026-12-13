@@ -209,6 +209,35 @@ class JournalTests(unittest.TestCase):
 
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
+    def test_keyboard_interrupt_and_system_exit_roll_back_partial_append(self):
+        for interruption in (KeyboardInterrupt, SystemExit):
+            with self.subTest(exception=interruption.__name__):
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "history.jsonl"
+                    append_run_record(path, RECORD)
+                    original = path.read_text(encoding="utf-8")
+                    real_write = os.write
+                    calls = []
+
+                    def interrupt_after_partial_write(fd, data):
+                        calls.append(True)
+                        if len(calls) == 1:
+                            return real_write(fd, data[:13])
+                        raise interruption("synthetic append interruption")
+
+                    with patch(
+                        "hostvds_monitor.journal.os.write",
+                        side_effect=interrupt_after_partial_write,
+                    ):
+                        with self.assertRaises(interruption) as raised:
+                            append_run_record(path, RECORD)
+
+                    self.assertEqual(
+                        str(raised.exception),
+                        "synthetic append interruption",
+                    )
+                    self.assertEqual(path.read_text(encoding="utf-8"), original)
+
     def test_rollback_failure_preserves_append_error_and_reports_uncertain_state(self):
         for rollback_operation in ("ftruncate", "fsync"):
             with self.subTest(operation=rollback_operation):
