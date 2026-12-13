@@ -28,6 +28,16 @@ _ALLOWED_TARGETS = {
 }
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build one JSON object while rejecting ambiguous repeated member names."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ConfigError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
 def _require_exact_keys(value: dict[str, Any], expected: set[str], where: str) -> None:
     missing = expected - value.keys()
     unknown = value.keys() - expected
@@ -133,7 +143,11 @@ def load_task_registry(path: str | Path) -> dict[str, Any]:
     """Read and validate a UTF-8 JSON registry from the supplied local path."""
     try:
         with Path(path).open("r", encoding="utf-8") as handle:
-            data = json.load(handle)
+            data = json.load(handle, object_pairs_hook=_reject_duplicate_json_keys)
+    except ConfigError:
+        raise
+    except RecursionError as exc:
+        raise ConfigError("JSON registry nesting exceeds the parser limit") from exc
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ConfigError(f"cannot read valid UTF-8 JSON registry: {exc}") from exc
     return validate_task_registry(data)

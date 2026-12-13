@@ -103,11 +103,37 @@ class ValidateRegistryTests(unittest.TestCase):
             path.write_text(json.dumps(VALID), encoding="utf-8")
             self.assertEqual(load_task_registry(path), VALID)
 
+    def test_rejects_duplicate_json_keys_at_every_object_level(self):
+        valid_json = json.dumps(VALID)
+        duplicate_documents = (
+            valid_json.replace('"schema_version": 1', '"schema_version": 1, "schema_version": 1', 1),
+            valid_json.replace('"enabled": false', '"enabled": false, "enabled": true', 1),
+            valid_json.replace(
+                '"path": "/srv/temp-convert/"',
+                '"path": "/srv/temp-convert/", "path": "/etc/"',
+                1,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tasks.json"
+            for document in duplicate_documents:
+                with self.subTest(document=document):
+                    path.write_text(document, encoding="utf-8")
+                    with self.assertRaisesRegex(ConfigError, "duplicate JSON object key"):
+                        load_task_registry(path)
+
     def test_rejects_invalid_json_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tasks.json"
             path.write_text("{invalid", encoding="utf-8")
             with self.assertRaises(ConfigError):
+                load_task_registry(path)
+
+    def test_rejects_excessively_nested_json_without_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tasks.json"
+            path.write_text("[" * 10000 + "0" + "]" * 10000, encoding="utf-8")
+            with self.assertRaisesRegex(ConfigError, "nesting exceeds"):
                 load_task_registry(path)
 
 
