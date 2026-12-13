@@ -141,6 +141,14 @@ class DropboxProvisioningTests(unittest.TestCase):
             )
         self.assertFalse(self.path.exists())
 
+    def test_rejects_root_runner_account(self) -> None:
+        root_runner = SimpleNamespace(pw_uid=0, pw_gid=self.runner.pw_gid)
+        with self.assertRaisesRegex(DropboxProvisioningError, "runner_account_invalid"):
+            _write_credentials(
+                "app-key", "app-secret", "refresh-token", path=self.path, runner=root_runner
+            )
+        self.assertFalse(self.path.exists())
+
     def test_rejects_whitespace_padded_secrets(self) -> None:
         with self.assertRaisesRegex(DropboxProvisioningError, "credentials_input_invalid"):
             _write_credentials(
