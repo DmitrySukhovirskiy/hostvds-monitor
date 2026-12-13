@@ -25,7 +25,7 @@ Each task has a stable ID, name, enabled/disabled state, frequency, read/write c
 
 ## 4. Execution flow
 
-The implemented coordinator accepts one already-validated task and a mapping of explicitly injected provider adapters. It does not discover adapters or load files itself.
+The implemented composition layer validates the complete registry, selects one exact task, and passes it to the coordinator with an explicitly injected provider map. The coordinator does not discover adapters or load files itself.
 
 1. Validate the registry before calling the coordinator.
 2. Skip a disabled task without invoking any adapter.
@@ -51,7 +51,7 @@ Purpose: check the total size of two locations independently:
 
 Threshold: `100000000` bytes for each location separately. The check is read-only and report-only. It must not delete, move, rename, or modify files.
 
-The example registry remains disabled by default. The Dropbox adapter is not implemented, so a run without an explicitly supplied Dropbox adapter reports a failed target rather than a false success.
+The example registry remains disabled by default. The metadata-only Dropbox measurement and SDK-shaped client adapter are implemented and covered by synthetic tests. The adapter accepts an already-created client object from its caller; it does not create a production client, perform OAuth, read credentials, or make network requests. Live Dropbox access remains unimplemented and unauthorized.
 
 ## 6. Repository layout
 
@@ -61,7 +61,12 @@ The repository contains:
 - `src/hostvds_monitor/cli.py` and `__main__.py` — read-only CLI entry point.
 - `src/hostvds_monitor/measure.py` — local no-follow directory measurement.
 - `src/hostvds_monitor/vps.py` — fixed-scope VPS adapter.
+- `src/hostvds_monitor/dropbox.py` — metadata-only Dropbox folder measurement and pagination contract.
+- `src/hostvds_monitor/dropbox_sdk.py` — normalization of SDK-shaped metadata and sanitized errors.
+- `src/hostvds_monitor/dropbox_sdk_client.py` — fixed-path adapter around an explicitly injected SDK-shaped client.
 - `src/hostvds_monitor/runner.py` — adapter-injected task coordinator.
+- `src/hostvds_monitor/composition.py` — complete-registry validation and exact one-task composition.
+- `src/hostvds_monitor/manual_runner.py` — explicit manual-run approval contract and runner orchestration.
 - `src/hostvds_monitor/workflow.py` — explicit journal-and-report workflow.
 - `src/hostvds_monitor/journal.py` — append-only JSONL serialization and sanitized persistence helper.
 - `src/hostvds_monitor/report.py` — deterministic plain-text report formatter.
@@ -131,7 +136,7 @@ Implemented in source and covered by synthetic tests:
 - GitHub Actions unit-test workflow with `contents: read` only.
 
 Not implemented:
-- Dropbox adapter or Dropbox authorization.
+- Production Dropbox client construction, OAuth authorization/credential storage, and live Dropbox API access.
 - Live VPS or Dropbox measurements.
 - Task-execution CLI, workflow integration into the CLI, deployment, local VPS runner, or scheduling.
 - Alerts, retention, or live state synchronization.
