@@ -97,6 +97,17 @@ class ReadOnlyCliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("Error:", stderr.getvalue())
 
+    def test_report_rejects_excessively_nested_json_without_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            record = Path(directory) / "deep.json"
+            record.write_text("[" * 10000 + "0" + "]" * 10000, encoding="utf-8")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = main(["report", "--input", str(record)])
+        self.assertEqual(code, 2)
+        self.assertIn("nesting exceeds", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_report_rejects_duplicate_json_keys_at_root_and_nested_levels(self):
         nested_record = {
             **RUN_RECORD,

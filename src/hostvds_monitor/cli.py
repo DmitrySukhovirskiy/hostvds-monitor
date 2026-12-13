@@ -70,6 +70,8 @@ def _render_report(input_path: str) -> int:
     try:
         with Path(input_path).open("r", encoding="utf-8") as handle:
             record = json.load(handle, object_pairs_hook=_reject_duplicate_json_keys)
+    except RecursionError as exc:
+        raise ValueError("run record JSON nesting exceeds the parser limit") from exc
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"cannot read valid UTF-8 JSON run record: {exc}") from exc
     print(format_run_report(record))
