@@ -144,6 +144,23 @@ class JournalTests(unittest.TestCase):
                 os.chmod(root, 0o700)
 
 
+    def test_success_run_requires_at_least_one_target_result(self):
+        with self.assertRaises(ValueError):
+            sanitize_run_record({**RECORD, "target_results": []})
+
+    def test_success_run_rejects_failed_or_incomplete_target(self):
+        for status in ("failed", "incomplete", "skipped"):
+            with self.subTest(target_status=status):
+                target = {
+                    **RECORD["target_results"][0],
+                    "status": status,
+                    "total_bytes": None,
+                    "threshold_exceeded": None,
+                    "error_code": "measurement_failed" if status != "skipped" else None,
+                }
+                with self.assertRaises(ValueError):
+                    sanitize_run_record({**RECORD, "target_results": [target]})
+
     def test_success_target_requires_complete_measurement_contract(self):
         target = RECORD["target_results"][0]
         required = (

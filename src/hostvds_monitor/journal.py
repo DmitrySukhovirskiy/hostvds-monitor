@@ -94,6 +94,11 @@ def sanitize_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
             if clean.get("error_code") is not None:
                 raise ValueError("successful target cannot have an error_code")
         clean_targets.append(clean)
+
+    if record["status"] == "success":
+        if not clean_targets or any(target["status"] != "success" for target in clean_targets):
+            raise ValueError("successful run requires at least one successful result for every target")
+
     return {
         "task_id": record["task_id"],
         "status": record["status"],
