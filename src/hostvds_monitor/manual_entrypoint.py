@@ -9,7 +9,7 @@ from .manual_runner import main as run_confirmed_task
 from .production import build_production_adapters
 
 
-_OPTIONS = frozenset({"--config", "--task-id", "--journal", "--credentials", "--confirm"})
+_OPTIONS = frozenset({"--config", "--task-id", "--journal", "--credentials", "--dropbox-threshold-bytes", "--confirm"})
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -22,6 +22,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--task-id", required=True, help="exact task identifier")
     parser.add_argument("--journal", required=True, help="explicit append-only JSONL path")
     parser.add_argument("--credentials", required=True, help="private Dropbox credential JSON path")
+    parser.add_argument("--dropbox-threshold-bytes", type=int, help="one-run Dropbox threshold override in bytes; registry remains unchanged")
     parser.add_argument(
         "--confirm",
         action="store_true",
@@ -56,13 +57,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--task-id", args.task_id,
         "--journal", args.journal,
     ]
+    if args.dropbox_threshold_bytes is not None:
+        forwarded.extend(["--dropbox-threshold-bytes", str(args.dropbox_threshold_bytes)])
     if args.confirm:
         forwarded.append("--confirm")
 
     # The runner invokes this factory only after --confirm, registry, exact
     # task contract, and journal-path preflight have all succeeded.
-    def adapter_factory():
-        return build_production_adapters(args.credentials)
+    def adapter_factory(dropbox_threshold_bytes: int):
+        return build_production_adapters(args.credentials, dropbox_threshold_bytes=dropbox_threshold_bytes)
 
     return run_confirmed_task(forwarded, adapter_factory=adapter_factory)
 

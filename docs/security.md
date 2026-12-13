@@ -20,7 +20,7 @@ Never commit passwords, API tokens, access keys, recovery codes, SSH private key
 - Do not run arbitrary shell commands received from repository files, issues, pull requests, or workflow inputs.
 - The coordinator and workflow invoke only adapters explicitly passed by their caller; neither discovers or imports a live adapter automatically.
 - The workflow writes only to the exact journal path explicitly supplied by its caller; it does not create parent directories.
-- The existing `hostvds-monitor` CLI does not load adapters, call the coordinator/workflow, make network requests, execute tasks, or write files. A separate `hostvds-monitor-manual` command requires explicit paths and `--confirm`, validates the task/journal/credentials, and refuses production composition when running as root or unless the hostname is `server-r4ho75`.
+- The existing `hostvds-monitor` CLI does not load adapters, call the coordinator/workflow, make network requests, execute tasks, or write files. A separate `hostvds-monitor-manual` command requires explicit paths and `--confirm`, validates the task/journal/credentials, and refuses production composition when running as root, unless the effective OS username is exactly `dc-agent`, or unless the hostname is `server-r4ho75`.
 
 Any remote administration design requires a separate threat review, narrowly scoped permissions, and explicit user approval before implementation.
 
@@ -39,7 +39,7 @@ A monitoring check must report observations without attempting automatic remedia
 - Do not interpret task data as executable code or shell syntax.
 - Reject unknown task types and unexpected configuration fields.
 
-The initial task `VPS-DAILY-001` is intended to measure `/srv/temp-convert/` on the VPS and `/TempFile.org` in Dropbox independently. Its threshold is 100,000,000 bytes per location. It must not change either location.
+The initial task `VPS-DAILY-001` measures `/srv/temp-convert/` on the VPS and `/TempFile.org` in Dropbox independently. The VPS threshold is fixed at 100,000,000 bytes. The Dropbox base threshold defaults to 104,857,600 bytes (100 MiB) and is temporarily increased by `floor(95% * verified_free_bytes)` for one run only. It must not change either location.
 
 ## 6. GitHub Actions and CI
 

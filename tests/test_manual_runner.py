@@ -71,11 +71,11 @@ class ManualRunnerTests(unittest.TestCase):
         return config, journal
 
     def _factory(self, calls):
-        def factory():
+        def factory(dropbox_threshold_bytes):
             calls.append("factory")
             return ProviderAdapters(
                 vps=lambda: (calls.append("vps") or FakeResult("vps", "vps-temp-convert")),
-                dropbox=lambda: (calls.append("dropbox") or FakeResult("dropbox", "dropbox-tempfile-org")),
+                dropbox=lambda: (calls.append("dropbox") or FakeResult("dropbox", "dropbox-tempfile-org", threshold_bytes=dropbox_threshold_bytes)),
             )
         return factory
 
@@ -136,6 +136,45 @@ class ManualRunnerTests(unittest.TestCase):
             self.assertIn("Status: SUCCESS", stdout.getvalue())
             self.assertIn("Journal: WRITTEN", stdout.getvalue())
             self.assertNotIn("must not appear", stdout.getvalue())
+
+    def test_registry_dropbox_threshold_is_used_without_override(self):
+        calls, stdout = [], io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            config, journal = self._files(directory)
+            registry = json.loads(config.read_text(encoding="utf-8"))
+            registry["tasks"][0]["targets"][1]["threshold_bytes"] = 175000000
+            config.write_text(json.dumps(registry), encoding="utf-8")
+            with contextlib.redirect_stdout(stdout):
+                code = main(["--config", str(config), "--task-id", "VPS-DAILY-001", "--journal", str(journal), "--confirm"], adapter_factory=self._factory(calls))
+            self.assertEqual(code, 0)
+            record = json.loads(journal.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(record["target_results"][0]["threshold_bytes"], 100000000)
+            self.assertEqual(record["target_results"][1]["threshold_bytes"], 175000000)
+            self.assertEqual(calls, ["factory", "vps", "dropbox"])
+
+    def test_one_run_override_is_ephemeral_and_only_changes_dropbox(self):
+        calls, stdout = [], io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            config, journal = self._files(directory)
+            original = config.read_text(encoding="utf-8")
+            with contextlib.redirect_stdout(stdout):
+                code = main(["--config", str(config), "--task-id", "VPS-DAILY-001", "--journal", str(journal), "--dropbox-threshold-bytes", "250000000", "--confirm"], adapter_factory=self._factory(calls))
+            self.assertEqual(code, 0)
+            record = json.loads(journal.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(record["target_results"][0]["threshold_bytes"], 100000000)
+            self.assertEqual(record["target_results"][1]["threshold_bytes"], 250000000)
+            self.assertEqual(config.read_text(encoding="utf-8"), original)
+            self.assertEqual(calls, ["factory", "vps", "dropbox"])
+
+    def test_nonpositive_override_rejected_before_factory(self):
+        calls, stderr = [], io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            config, journal = self._files(directory)
+            with contextlib.redirect_stderr(stderr):
+                code = main(["--config", str(config), "--task-id", "VPS-DAILY-001", "--journal", str(journal), "--dropbox-threshold-bytes", "0", "--confirm"], adapter_factory=self._factory(calls))
+            self.assertEqual(code, 2)
+            self.assertEqual(calls, [])
+            self.assertFalse(journal.exists())
 
     def test_invalid_registry_does_not_construct_adapters(self):
         calls, stderr = [], io.StringIO()
@@ -221,7 +260,7 @@ class ManualRunnerTests(unittest.TestCase):
         calls, stdout = [], io.StringIO()
         with tempfile.TemporaryDirectory() as directory:
             config, journal = self._files(directory)
-            def factory():
+            def factory(dropbox_threshold_bytes):
                 calls.append("factory")
                 return ProviderAdapters(
                     vps=lambda: FakeResult(
@@ -247,7 +286,7 @@ class ManualRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config, journal = self._files(directory)
 
-            def broken_factory():
+            def broken_factory(dropbox_threshold_bytes):
                 calls.append("factory")
                 raise RuntimeError("sensitive provider token must not be printed")
 

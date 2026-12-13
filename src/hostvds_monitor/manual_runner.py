@@ -7,6 +7,7 @@ register a console script or alter the existing read-only CLI.
 from __future__ import annotations
 
 import argparse
+import copy
 import sys
 from pathlib import Path
 from typing import Callable, Sequence
@@ -17,12 +18,12 @@ from .journal import validate_journal_path
 
 
 _APPROVED_TASK_ID = "VPS-DAILY-001"
-_APPROVED_THRESHOLD = 100_000_000
+_APPROVED_VPS_THRESHOLD = 100_000_000
 _APPROVED_TARGETS = (
     ("vps", "vps-temp-convert", "/srv/temp-convert/"),
     ("dropbox", "dropbox-tempfile-org", "/TempFile.org"),
 )
-_RUNNER_OPTIONS = frozenset({"--config", "--task-id", "--journal", "--confirm"})
+_RUNNER_OPTIONS = frozenset({"--config", "--task-id", "--journal", "--dropbox-threshold-bytes", "--confirm"})
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -34,6 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", required=True, help="explicit task registry JSON path")
     parser.add_argument("--task-id", required=True, help="exact task identifier")
     parser.add_argument("--journal", required=True, help="explicit append-only JSONL path")
+    parser.add_argument("--dropbox-threshold-bytes", type=int, help="one-run Dropbox threshold override in bytes; registry is unchanged")
     parser.add_argument(
         "--confirm",
         action="store_true",
@@ -70,8 +72,11 @@ def _validate_selected_task(registry: dict, task_id: str) -> None:
     )
     if actual != _APPROVED_TARGETS:
         raise TaskSelectionError("selected task does not match the fixed target contract")
-    if any(target["threshold_bytes"] != _APPROVED_THRESHOLD for target in task["targets"]):
-        raise TaskSelectionError("selected task does not match the fixed threshold contract")
+    thresholds = {target["target_id"]: target["threshold_bytes"] for target in task["targets"]}
+    if thresholds.get("vps-temp-convert") != _APPROVED_VPS_THRESHOLD:
+        raise TaskSelectionError("selected task does not match the fixed VPS threshold contract")
+    if type(thresholds.get("dropbox-tempfile-org")) is not int or thresholds["dropbox-tempfile-org"] <= 0:
+        raise TaskSelectionError("selected task has an invalid Dropbox threshold")
 
 
 def _validate_journal_destination(journal: str) -> Path:
@@ -81,7 +86,7 @@ def _validate_journal_destination(journal: str) -> Path:
 def main(
     argv: Sequence[str] | None = None,
     *,
-    adapter_factory: Callable[[], ProviderAdapters],
+    adapter_factory: Callable[[int], ProviderAdapters],
 ) -> int:
     """Run one task after all preflight checks and explicit confirmation.
 
@@ -102,14 +107,23 @@ def main(
     try:
         registry = load_task_registry(args.config)
         _validate_selected_task(registry, args.task_id)
+        selected = next(task for task in registry["tasks"] if task["task_id"] == args.task_id)
+        effective_dropbox_threshold = next(target["threshold_bytes"] for target in selected["targets"] if target["target_id"] == "dropbox-tempfile-org")
+        if args.dropbox_threshold_bytes is not None:
+            if args.dropbox_threshold_bytes <= 0:
+                raise ValueError("invalid_dropbox_threshold")
+            effective_dropbox_threshold = args.dropbox_threshold_bytes
+        effective_registry = copy.deepcopy(registry)
+        effective_task = next(task for task in effective_registry["tasks"] if task["task_id"] == args.task_id)
+        next(target for target in effective_task["targets"] if target["target_id"] == "dropbox-tempfile-org")["threshold_bytes"] = effective_dropbox_threshold
         journal_path = _validate_journal_destination(args.journal)
         if not callable(adapter_factory):
             raise TypeError("adapter_factory_unavailable")
-        adapters = adapter_factory()
+        adapters = adapter_factory(effective_dropbox_threshold)
         if not isinstance(adapters, ProviderAdapters):
             raise TypeError("invalid_adapter_factory_result")
         result = run_selected_task_with_journal(
-            registry,
+            effective_registry,
             args.task_id,
             adapters=adapters,
             journal_path=journal_path,

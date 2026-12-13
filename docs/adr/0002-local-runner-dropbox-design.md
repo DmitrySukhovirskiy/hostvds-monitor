@@ -18,7 +18,7 @@ The repository currently has:
 - A read-only CLI. It has no task execution command.
 - Synthetic tests only. GitHub Actions has no VPS or Dropbox credentials and must remain repository-only CI.
 
-The first approved task remains `VPS-DAILY-001`: independently measure VPS `/srv/temp-convert/` and Dropbox `/TempFile.org`, each against 100,000,000 bytes. Both targets must succeed for the overall task to be successful.
+The first approved task remains `VPS-DAILY-001`: independently measure VPS `/srv/temp-convert/` and Dropbox `/TempFile.org`. The VPS threshold is fixed at 100,000,000 bytes. The Dropbox base threshold defaults to 104,857,600 bytes (100 MiB) and is temporarily increased for one run by `floor(95% * verified_free_bytes)`. Both targets must succeed for the overall task to be successful.
 
 ## 2. Decision principles
 
@@ -51,7 +51,7 @@ The first version should be a manually invoked one-shot process. Scheduling is a
 
 - The VPS adapter runs locally on the VPS; it must not use SSH, shell subprocesses, or remote command execution.
 - It measures only the fixed path `/srv/temp-convert/` with the existing no-follow walker. Task input cannot override the path.
-- The process should use a dedicated unprivileged service identity (the existing `dc-agent` account is a candidate, not an approved assumption).
+- The approved dedicated unprivileged service identity is `dc-agent`. Production composition resolves the effective UID through the OS account database and rejects any username other than `dc-agent`; deployment must still verify that the account and group exist and that the account has the separately approved read access.
 - Before deployment, perform a read-only permission check as that exact identity. If it cannot traverse/read the approved directory, return `permission_denied`. Do not use sudo, broaden permissions, change ownership/groups/ACLs, or fall back to root.
 - The runner must not modify the monitored directory or its contents.
 - The existing `/var/lib/task-state/` directory is root-owned with mode 0700 and its files are root-owned with mode 0600. Do not relax or repurpose these protections.
@@ -63,14 +63,14 @@ The first version should be a manually invoked one-shot process. Scheduling is a
 ### API behavior
 
 - Use the official Dropbox API through a maintained SDK or a small, isolated API client. Pin and review any new dependency before adoption.
-- Use metadata listing only. Request the narrowest applicable OAuth scope, `files.metadata.read`; do not request `files.content.read`, write, sharing, account-management, or team-management scopes.
+- Use metadata listing only. Request `files.metadata.read` for `/TempFile.org` metadata and `account_info.read` for the read-only `users/get_space_usage` quota lookup. Do not request `files.content.read`, write, sharing, or team-management scopes. The app access type must still be separately evaluated; OAuth scopes do not narrow the broader App Folder versus Full Dropbox access model.
 - Do not download file contents. For each file entry, use its server-reported byte size. Folder entries contribute no bytes.
 - Resolve the configured `/TempFile.org` folder explicitly before traversal. Confirm the authenticated Dropbox account and the exact folder identity during setup; a same-named folder elsewhere is not interchangeable.
-- Traverse recursively with Dropbox `list_folder` and consume every `list_folder/continue` cursor until `has_more` is false. Do not report a complete total until all pages have been consumed.
+- Traverse recursively with Dropbox `list_folder` and consume every `list_folder/continue` cursor until `has_more` is false. Request deleted entries and include path identity. Dropbox cursors can surface changes after issuance; repeated paths, deleted entries, or changes detected by a final continuation check produce `incomplete` with no total. Do not report a complete total until pagination and final cursor verification both complete without detected changes.
 - Detect cursor/API failures, rate limits, expired or revoked authorization, permission errors, missing folder, and unsupported namespace/mount entries. Return a stable sanitized error category and no total for incomplete scans.
 - Do not cross shared-folder or mounted-folder boundaries in the first version. If the target contains such an entry, report an explicit unsupported/incomplete result rather than silently omitting it or traversing outside the agreed folder.
 - Do not follow deleted entries. Do not use download, upload, delete, move, copy, create-folder, sharing, or link-management endpoints.
-- If the API does not provide enough metadata to calculate a trustworthy total, fail closed. Never substitute zero.
+- If the API does not provide enough metadata to calculate a trustworthy total, fail closed. Never substitute zero. For quota calculation, individual accounts use `allocated - used`; uncapped team accounts use team `allocated - used`. If a team member cap is configured, `user_within_team_space_used_cached` has no freshness timestamp in this response, so the provider fails closed with `quota_unavailable` rather than using a potentially stale value to raise the threshold.
 
 ### Dropbox authorization and account boundary
 
@@ -109,13 +109,13 @@ The following code-only stages are implemented and covered by synthetic tests:
 1. Dropbox result contract and stable error mapping using SDK-shaped models and fake objects.
 2. Recursive metadata pagination and byte aggregation, including incomplete-page handling, cursor safeguards, rate-limit/error mapping, and fail-closed mounted-folder handling. No content-download operation is exposed.
 3. Fixed task composition for the approved VPS and Dropbox target contracts, with explicit provider injection and no dynamic imports or task-controlled code paths.
-4. A confirmation-gated manual-runner library function with exact task/target/threshold preflight and exit codes. It still requires a caller-supplied adapter factory; no production task composition or console-script registration exists, and the existing CLI remains read-only.
-5. A strict Dropbox credential-file loader and SDK client-construction helper. The loader requires an explicit absolute path, checks path components without following symlinks, validates file ownership/mode/link count/size, rejects duplicate JSON keys, and sanitizes errors. The official SDK is pinned as a runtime dependency. This helper is not wired into execution and has no real credentials.
+4. A confirmation-gated manual-runner library function with exact task/target/threshold preflight and exit codes, plus the separate `hostvds-monitor-manual` console entry point. The production composition is fixed to the approved VPS and Dropbox providers; it rejects root execution, requires the effective OS username `dc-agent`, rejects unexpected hostnames, validates the explicit credential file, and creates the Dropbox SDK client lazily. The existing CLI remains read-only.
+5. A strict Dropbox credential-file loader and SDK client-construction helper. The loader requires an explicit absolute path, checks path components without following symlinks, validates file ownership/mode/link count/size, rejects duplicate JSON keys, and sanitizes errors. The official SDK is pinned as a runtime dependency. The helper is wired only into the confirmation-gated production composition; no real credentials have been provisioned.
 6. Synthetic tests cover adapter normalization, fake-client pagination, independent provider results, confirmation/preflight failures, journal persistence, report behavior, and credential-file safety. They do not prove live provider compatibility or live filesystem permissions.
 
 Remaining stages require separate reviewed work:
 
-7. Confirm Dropbox folder identity and app access type, then request separate approval before OAuth consent, provisioning a credential file, VPS permission checks, deployment, or live scan.
+7. Confirm Dropbox folder identity and verify that the authenticated account's quota is the quota charged for `/TempFile.org`. Confirm app access type and the required read-only scopes, then request separate approval before OAuth consent, provisioning a credential file, VPS permission checks, deployment, or live scan.
 
 Do not combine these steps into one large change. Do not enable scheduling in these implementation PRs.
 
@@ -146,9 +146,9 @@ The new `dropbox_credentials.py` module accepts an explicit credential path and 
 
 ## 12. One-shot command and production composition boundary
 
-The separate `hostvds-monitor-manual` console command requires explicit `--config`, `--task-id`, `--journal`, `--credentials`, and `--confirm` arguments. It delegates to the existing confirmation-gated runner only after parsing; the runner validates the registry, exact approved task/targets/thresholds, and journal path before calling the adapter factory. The production composition rejects effective UID 0, requires the hostname to equal `server-r4ho75`, then validates the credential file before returning adapters. The hostname check is an accidental-misuse guard, not a cryptographic identity check. The Dropbox SDK client is created lazily only when the Dropbox provider runs and is closed after the scan when the SDK exposes a close method. The VPS provider remains fixed to `/srv/temp-convert/` and performs no shell/SSH/sudo operations. The existing `hostvds-monitor` CLI remains read-only. This code is not deployed; the example registry is disabled by default; no real credentials or journal path are provisioned; no live run or schedule is authorized.
+The separate `hostvds-monitor-manual` console command requires explicit `--config`, `--task-id`, `--journal`, `--credentials`, and `--confirm` arguments. It delegates to the existing confirmation-gated runner only after parsing; the runner validates the registry, exact approved task/targets/thresholds, and journal path before calling the adapter factory. The production composition rejects effective UID 0, resolves the effective UID through the OS account database and requires username `dc-agent`, requires the hostname to equal `server-r4ho75`, then validates the credential file before returning adapters. The hostname check is an accidental-misuse guard, not a cryptographic identity check. The Dropbox SDK client is created lazily only when the Dropbox provider runs and is closed after the scan when the SDK exposes a close method. The VPS provider remains fixed to `/srv/temp-convert/` and performs no shell/SSH/sudo operations. The existing `hostvds-monitor` CLI remains read-only. This code is not deployed; the example registry is disabled by default; no real credentials or journal path are provisioned; no live run or schedule is authorized.
 
 
 ## 13. Deployment plan boundary
 
-`docs/vps-deployment-runbook.md` records a proposed directory/ownership layout and a staged deployment sequence. It is not an installation script and does not authorize creating `/etc/hostvds-monitor/`, `/var/lib/hostvds-monitor/`, a service unit, or a timer. The existing root-only `/var/lib/task-state/` remains unchanged. The `dc-agent` account is only a candidate until its identity and suitability are confirmed; do not assume permissions on `/srv/temp-convert/`. Any permission check, package install, credential provisioning, deployment, and first live run requires its own explicit approval.
+`docs/vps-deployment-runbook.md` records a proposed directory/ownership layout and a staged deployment sequence. It is not an installation script and does not authorize creating `/etc/hostvds-monitor/`, `/var/lib/hostvds-monitor/`, a service unit, or a timer. The existing root-only `/var/lib/task-state/` remains unchanged. The `dc-agent` account is the approved runner identity and is enforced by username in production code. Its existence, group, and read permissions on `/srv/temp-convert/` must still be verified separately on the VPS; do not assume those permissions. Any permission check, package install, credential provisioning, deployment, and first live run requires its own explicit approval.

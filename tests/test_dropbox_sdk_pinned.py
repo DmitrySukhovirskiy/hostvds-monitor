@@ -34,18 +34,27 @@ from hostvds_monitor.dropbox_sdk import (
 
 class PinnedDropboxSDKModelTests(unittest.TestCase):
     def test_generated_file_metadata(self):
-        sdk_file = FileMetadata(name="report.bin", size=123)
+        sdk_file = FileMetadata(
+            name="report.bin",
+            size=123,
+            path_lower="/tempfile.org/report.bin",
+        )
         entry = normalize_sdk_entry(sdk_file)
         self.assertEqual((entry.name, entry.kind, entry.size),
                          ("report.bin", "file", 123))
+        self.assertEqual(entry.path_lower, "/tempfile.org/report.bin")
 
     def test_generated_folder_metadata_and_shared_mount(self):
-        ordinary = normalize_sdk_entry(FolderMetadata(name="archive"))
+        ordinary = normalize_sdk_entry(FolderMetadata(
+            name="archive",
+            path_lower="/tempfile.org/archive",
+        ))
         self.assertEqual(ordinary.kind, "folder")
         self.assertFalse(ordinary.is_mount)
 
         shared = FolderMetadata(
             name="shared",
+            path_lower="/tempfile.org/shared",
             sharing_info=FolderSharingInfo(shared_folder_id="shared-id"),
         )
         mounted = normalize_sdk_entry(shared)
@@ -53,15 +62,19 @@ class PinnedDropboxSDKModelTests(unittest.TestCase):
         self.assertTrue(mounted.is_mount)
 
     def test_generated_deleted_metadata(self):
-        entry = normalize_sdk_entry(DeletedMetadata(name="removed.txt"))
-        self.assertEqual((entry.name, entry.kind), ("removed.txt", "deleted"))
+        entry = normalize_sdk_entry(DeletedMetadata(
+            name="removed.txt",
+            path_lower="/tempfile.org/removed.txt",
+        ))
+        self.assertEqual((entry.name, entry.kind, entry.path_lower),
+                         ("removed.txt", "deleted", "/tempfile.org/removed.txt"))
 
     def test_generated_list_folder_result(self):
         result = ListFolderResult(
             entries=[
-                FileMetadata(name="a.bin", size=5),
-                FolderMetadata(name="subfolder"),
-                DeletedMetadata(name="old.bin"),
+                FileMetadata(name="a.bin", size=5, path_lower="/tempfile.org/a.bin"),
+                FolderMetadata(name="subfolder", path_lower="/tempfile.org/subfolder"),
+                DeletedMetadata(name="old.bin", path_lower="/tempfile.org/old.bin"),
             ],
             cursor="synthetic-cursor",
             has_more=True,

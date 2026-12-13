@@ -42,7 +42,13 @@ def _has_shared_folder_id(sharing_info: Any) -> bool:
 def normalize_sdk_entry(entry: Any) -> DropboxEntry:
     """Convert one SDK-like Metadata union member to DropboxEntry."""
     name = _read(entry, "name")
-    if not isinstance(name, str) or not name:
+    path_lower = _read(entry, "path_lower")
+    if (
+        not isinstance(name, str)
+        or not name
+        or not isinstance(path_lower, str)
+        or not path_lower
+    ):
         raise DropboxAPIError("invalid_response")
 
     kind = _read(entry, "tag")
@@ -62,12 +68,14 @@ def normalize_sdk_entry(entry: Any) -> DropboxEntry:
             kind = "deleted"
 
     if kind == "deleted":
-        return DropboxEntry(name=name, kind="deleted")
+        return DropboxEntry(name=name, kind="deleted", path_lower=path_lower)
     if kind == "file":
         size = _read(entry, "size")
         if type(size) is not int or size < 0:
             raise DropboxAPIError("invalid_response")
-        return DropboxEntry(name=name, kind="file", size=size)
+        return DropboxEntry(
+            name=name, kind="file", size=size, path_lower=path_lower
+        )
     if kind == "folder":
         sharing_info = _read(entry, "sharing_info")
         explicit_mount = _read(entry, "is_mount", False)
@@ -77,6 +85,7 @@ def normalize_sdk_entry(entry: Any) -> DropboxEntry:
             name=name,
             kind="folder",
             is_mount=explicit_mount or _has_shared_folder_id(sharing_info),
+            path_lower=path_lower,
         )
 
     raise DropboxAPIError("invalid_response")
@@ -91,6 +100,7 @@ def normalize_sdk_page(response: Any) -> DropboxPage:
         not isinstance(entries, Sequence)
         or isinstance(entries, (str, bytes, bytearray))
         or not isinstance(cursor, str)
+        or not cursor
         or type(has_more) is not bool
     ):
         raise DropboxAPIError("invalid_response")
@@ -131,9 +141,6 @@ def _nested_error_values(error: Any) -> list[Any]:
             if nested is not None and nested is not value:
                 pending.append(nested)
 
-        # Dropbox SDK generated unions store their active value behind a
-        # get_<tag>() method rather than a public field. The returned union
-        # can itself contain another union, so keep traversing recursively.
         tag = _read(value, "_tag")
         getter = getattr(value, f"get_{tag}", None) if isinstance(tag, str) else None
         if callable(getter):

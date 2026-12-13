@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/one-run-dropbox-threshold]
   pull_request:
-    branches: [main, feat/confirmed-production-runner-entrypoint]
+    branches: [main]
 
 permissions:
   contents: read

@@ -17,8 +17,8 @@ class DropboxSDKClientAdapter:
     """Adapt the SDK's generated Dropbox client methods to DropboxClient.
 
     The only accepted listing target is /TempFile.org. The initial request is
-    always recursive and explicitly includes mounted folders so that shared
-    folder boundaries can be detected and rejected by the measurement layer.
+    always recursive and explicitly includes mounted folders and deleted
+    entries so that namespace boundaries and concurrent changes are detected.
     No other SDK methods are exposed.
     """
 
@@ -39,6 +39,21 @@ class DropboxSDKClientAdapter:
             error = DropboxSDKClientAdapter._sanitized_error(exc)
         raise error
 
+    def get_space_usage(self) -> Any:
+        """Return the SDK's documented users/get_space_usage response.
+
+        This call requires the Dropbox OAuth scope account_info.read.
+        """
+        method: Callable[..., Any] | None = getattr(
+            self._client, "users_get_space_usage", None
+        )
+        if not callable(method):
+            raise DropboxAPIError("invalid_response")
+        try:
+            return method()
+        except Exception as exc:
+            raise self._sanitized_error(exc) from None
+
     def list_folder(self, path: str, *, recursive: bool) -> DropboxPage:
         if path != DROPBOX_TARGET_PATH or recursive is not True:
             raise DropboxAPIError("invalid_response")
@@ -54,6 +69,7 @@ class DropboxSDKClientAdapter:
                 DROPBOX_TARGET_PATH,
                 recursive=True,
                 include_mounted_folders=True,
+                include_deleted=True,
             )
         except Exception as exc:
             error = self._sanitized_error(exc)

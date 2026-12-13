@@ -11,20 +11,23 @@ from hostvds_monitor.dropbox_sdk import (
 
 
 class FileMetadata:
-    def __init__(self, name, size):
+    def __init__(self, name, size, path_lower=None):
         self.name = name
         self.size = size
+        self.path_lower = f"/tempfile.org/{name}" if path_lower is None else path_lower
 
 
 class FolderMetadata:
-    def __init__(self, name, sharing_info=None):
+    def __init__(self, name, sharing_info=None, path_lower=None):
         self.name = name
         self.sharing_info = sharing_info
+        self.path_lower = f"/tempfile.org/{name}" if path_lower is None else path_lower
 
 
 class DeletedMetadata:
-    def __init__(self, name):
+    def __init__(self, name, path_lower=None):
         self.name = name
+        self.path_lower = f"/tempfile.org/{name}" if path_lower is None else path_lower
 
 
 class SDKPage:
@@ -58,20 +61,23 @@ class AuthError(Exception):
 
 
 class DropboxSDKNormalizationTests(unittest.TestCase):
-    def test_file_metadata_is_normalized(self):
+    def test_file_metadata_is_normalized_with_lower_path(self):
         entry = normalize_sdk_entry(FileMetadata("report.bin", 123))
         self.assertEqual((entry.name, entry.kind, entry.size, entry.is_mount),
                          ("report.bin", "file", 123, False))
+        self.assertEqual(entry.path_lower, "/tempfile.org/report.bin")
 
     def test_folder_metadata_is_normalized(self):
         entry = normalize_sdk_entry(FolderMetadata("archive"))
         self.assertEqual((entry.name, entry.kind, entry.size),
                          ("archive", "folder", None))
         self.assertFalse(entry.is_mount)
+        self.assertEqual(entry.path_lower, "/tempfile.org/archive")
 
-    def test_deleted_metadata_is_normalized(self):
+    def test_deleted_metadata_is_normalized_with_path(self):
         entry = normalize_sdk_entry(DeletedMetadata("removed.txt"))
-        self.assertEqual((entry.name, entry.kind), ("removed.txt", "deleted"))
+        self.assertEqual((entry.name, entry.kind, entry.path_lower),
+                         ("removed.txt", "deleted", "/tempfile.org/removed.txt"))
 
     def test_shared_folder_boundary_is_marked_as_mount(self):
         entry = normalize_sdk_entry(
@@ -79,6 +85,10 @@ class DropboxSDKNormalizationTests(unittest.TestCase):
         )
         self.assertEqual(entry.kind, "folder")
         self.assertTrue(entry.is_mount)
+
+    def test_entry_without_path_is_rejected(self):
+        with self.assertRaises(DropboxAPIError):
+            normalize_sdk_entry(FileMetadata("bad", 1, path_lower=""))
 
     def test_page_normalizes_every_entry_and_pagination_fields(self):
         page = normalize_sdk_page(SDKPage([
@@ -99,7 +109,7 @@ class DropboxSDKNormalizationTests(unittest.TestCase):
 
     def test_unknown_or_malformed_entry_is_rejected(self):
         with self.assertRaises(DropboxAPIError):
-            normalize_sdk_entry({"name": "unknown", "kind": "mystery"})
+            normalize_sdk_entry({"name": "unknown", "kind": "mystery", "path_lower": "/tempfile.org/unknown"})
         with self.assertRaises(DropboxAPIError):
             normalize_sdk_entry(FileMetadata("", 1))
 

@@ -94,10 +94,10 @@ class ManualEntrypointTests(unittest.TestCase):
             values.append("--confirm")
         return values
 
-    def _adapters(self) -> ProviderAdapters:
+    def _adapters(self, dropbox_threshold_bytes: int = 100000000) -> ProviderAdapters:
         return ProviderAdapters(
             vps=lambda: FakeResult("vps", "vps-temp-convert"),
-            dropbox=lambda: FakeResult("dropbox", "dropbox-tempfile-org"),
+            dropbox=lambda: FakeResult("dropbox", "dropbox-tempfile-org", threshold_bytes=dropbox_threshold_bytes),
         )
 
     def test_missing_confirmation_does_not_build_adapters_or_write_journal(self) -> None:
@@ -119,9 +119,15 @@ class ManualEntrypointTests(unittest.TestCase):
             with contextlib.redirect_stdout(stdout):
                 code = main(self._argv(confirm=True))
         self.assertEqual(code, 0)
-        builder.assert_called_once_with(str(self.credentials))
+        builder.assert_called_once_with(str(self.credentials), dropbox_threshold_bytes=100000000)
         self.assertTrue(self.journal.is_file())
         self.assertIn("Journal: WRITTEN", stdout.getvalue())
+
+    def test_one_run_override_reaches_factory(self) -> None:
+        with patch("hostvds_monitor.manual_entrypoint.build_production_adapters", side_effect=lambda path, dropbox_threshold_bytes: self._adapters(dropbox_threshold_bytes)) as builder:
+            code = main(self._argv(confirm=True) + ["--dropbox-threshold-bytes", "250000000"])
+        self.assertEqual(code, 0)
+        builder.assert_called_once_with(str(self.credentials), dropbox_threshold_bytes=250000000)
 
     def test_duplicate_credentials_option_is_rejected_before_builder(self) -> None:
         argv = self._argv(confirm=True) + ["--credentials", str(self.credentials)]

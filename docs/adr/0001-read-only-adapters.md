@@ -1,14 +1,14 @@
 # ADR-0001: Separate read-only adapters for VPS and Dropbox
 
-- Status: Architecture accepted. Fixed-scope VPS adapter, metadata-only Dropbox measurement/SDK normalization/injected-client adapter, and adapter-injected coordinator are implemented with synthetic tests. Production Dropbox client creation, OAuth, live scanning, deployment, scheduling, and server changes remain unapproved.
+- Status: Initial adapter architecture accepted; subsequent runner and quota details are extended by ADR-0002. Fixed-scope VPS adapter, metadata-only Dropbox measurement/SDK normalization/injected-client adapter, adapter-injected coordinator, and confirmation-gated production composition are implemented with synthetic tests. OAuth consent, live scanning, deployment, scheduling, and server changes remain unapproved.
 - Date: 2026-12-12 (UTC+3)
 - Scope: code and design only. No live VPS or Dropbox access is performed by repository CI.
 
 ## Context
 
-The first monitoring task, `VPS-DAILY-001`, must measure two independent locations: VPS `/srv/temp-convert/` and Dropbox `/TempFile.org`. Each has a threshold of 100,000,000 bytes. A result from one provider must never substitute for the other.
+The first monitoring task, `VPS-DAILY-001`, measures two independent locations: VPS `/srv/temp-convert/` and Dropbox `/TempFile.org`. The VPS threshold is fixed at 100,000,000 bytes. The Dropbox base threshold defaults to 104,857,600 bytes (100 MiB) and receives a one-run increase of `floor(95% * verified_free_bytes)`. A result from one provider must never substitute for the other.
 
-The repository contains a local no-follow measurement primitive, a fixed-scope VPS adapter, metadata-only Dropbox measurement and an SDK-shaped client adapter, and an adapter-injected coordinator. There is no production Dropbox client factory, OAuth flow, live integration, task-execution CLI, scheduler, or live persistent journal.
+The repository contains a local no-follow measurement primitive, a fixed-scope VPS adapter, metadata-only Dropbox measurement and an SDK-shaped client adapter, and an adapter-injected coordinator. A separate confirmation-gated one-shot production composition and CLI have since been added, but no OAuth consent, live integration, deployment, scheduler, or live persistent journal has been configured.
 
 GitHub Actions is restricted to repository tests. It must not connect to the VPS, hold VPS credentials, or run remote administration commands.
 
@@ -27,9 +27,9 @@ Keep provider adapters separate behind a common result contract. The coordinator
 
 ### 2. Dropbox adapter
 
-The repository now implements the measurement contract, SDK response/error normalization, and a fixed-path adapter around an explicitly injected SDK-shaped client. Synthetic tests use in-memory fakes and generated models from the pinned SDK; they do not construct a real client or contact Dropbox.
+The repository now implements the measurement contract, SDK response/error normalization, and a fixed-path adapter around an explicitly injected SDK-shaped client. Synthetic tests use in-memory fakes and generated models from the pinned SDK; one credential-loader test also constructs a local SDK client object with placeholder credentials to verify the pinned constructor. No real credentials are used and no API request or Dropbox network connection is made.
 
-- Use the official Dropbox API from a future runner with metadata-read scope only.
+- Use the official Dropbox API from the confirmation-gated runner with `files.metadata.read` for folder metadata and `account_info.read` for the read-only quota lookup.
 - Use recursive folder listing and cursor pagination.
 - Treat missing size metadata, API errors, permission errors, pagination interruption, and unsupported mount entries as failed/incomplete, never as successful zero.
 - Do not cross mounted/shared namespace boundaries unless separately approved.
@@ -40,7 +40,7 @@ The repository now implements the measurement contract, SDK response/error norma
 
 Each target result is independent and contains provider, target ID and label, status, UTC timestamp, total bytes only on complete success, counts where available, threshold, threshold comparison only on success, a stable error category, and sanitized details.
 
-A failed or incomplete scan must not produce a green/under-threshold result. Do not substitute zero for unknown size. Threshold comparison is strictly greater than 100,000,000 bytes; equality is not an exceedance.
+A failed or incomplete scan must not produce a green/under-threshold result. Do not substitute zero for unknown size. Threshold comparison is strictly greater than the applicable configured/effective threshold; equality is not an exceedance.
 
 ## Coordinator behavior
 
