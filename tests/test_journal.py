@@ -279,7 +279,7 @@ class JournalTests(unittest.TestCase):
             )
 
             content = path.read_text(encoding="utf-8")
-            self.assertTrue(content.endswith("\\n"))
+            self.assertTrue(content.endswith("\n"))
             lines = content.splitlines()
             self.assertEqual(len(lines), worker_count * records_per_worker)
             records = [json.loads(line) for line in lines]
