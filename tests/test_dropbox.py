@@ -1,5 +1,6 @@
 """Synthetic tests for Dropbox metadata contract and cursor pagination."""
 import unittest
+from unittest.mock import patch
 
 from hostvds_monitor.dropbox import (
     DROPBOX_TARGET_PATH,
@@ -95,6 +96,22 @@ class DropboxAdapterTests(unittest.TestCase):
         self.assertIsNone(result.total_bytes)
         self.assertIsNone(result.threshold_exceeded)
         self.assertEqual(client.cursors, ["cursor-a", "cursor-b"])
+
+    def test_page_limit_stops_unbounded_unique_cursor_sequence_without_partial_total(self):
+        client = FakeDropboxClient([
+            DropboxPage([DropboxEntry("a", "file", 10)], "cursor-1", True),
+            DropboxPage([DropboxEntry("b", "file", 20)], "cursor-2", True),
+            DropboxPage([DropboxEntry("c", "file", 30)], "cursor-3", True),
+        ])
+        with patch("hostvds_monitor.dropbox._MAX_PAGINATION_PAGES", 2):
+            result = measure_dropbox_folder(client)
+
+        self.assertEqual(result.status, "incomplete")
+        self.assertEqual(result.error_code, "pagination_limit_exceeded")
+        self.assertIsNone(result.total_bytes)
+        self.assertIsNone(result.files_count)
+        self.assertIsNone(result.threshold_exceeded)
+        self.assertEqual(client.cursors, ["cursor-1"])
 
     def test_permission_denied_has_no_false_zero(self):
         client = FakeDropboxClient(initial_error=DropboxAPIError("permission_denied"))
