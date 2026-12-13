@@ -1,5 +1,5 @@
 """Normalize Dropbox SDK-shaped metadata and exceptions into safe contracts.
- 
+
 This module deliberately has no Dropbox SDK import and performs no network,
 OAuth, credential, content-download, or filesystem operations.
 """
