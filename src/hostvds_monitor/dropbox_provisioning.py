@@ -30,6 +30,18 @@ _MAX_CREDENTIAL_BYTES = 16 * 1024
 _HTTP_TIMEOUT_SECONDS = 30
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Do not forward OAuth Basic credentials through an HTTP redirect."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_token_request(request: urllib.request.Request, *, timeout: int):
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    return opener.open(request, timeout=timeout)
+
+
 class DropboxProvisioningError(RuntimeError):
     """Stable provisioning error that never retains secret values."""
 
@@ -52,7 +64,7 @@ def _exchange_authorization_code(
     app_secret: str,
     authorization_code: str,
     *,
-    urlopen: Callable[..., Any] = urllib.request.urlopen,
+    urlopen: Callable[..., Any] | None = None,
 ) -> str:
     """Exchange one authorization code and return only its refresh token."""
     if any(
@@ -79,7 +91,8 @@ def _exchange_authorization_code(
         method="POST",
     )
     try:
-        with urlopen(request, timeout=_HTTP_TIMEOUT_SECONDS) as response:
+        transport = urlopen or _open_token_request
+        with transport(request, timeout=_HTTP_TIMEOUT_SECONDS) as response:
             status = getattr(response, "status", None)
             if status is not None and status != 200:
                 raise DropboxProvisioningError("oauth_exchange_failed")
@@ -113,7 +126,8 @@ def _open_parent_directory(path: Path, runner_gid: int) -> int:
         raise DropboxProvisioningError("credentials_path_invalid")
     if not all(hasattr(os, name) for name in ("O_NOFOLLOW", "O_DIRECTORY")):
         raise DropboxProvisioningError("credentials_platform_unsupported")
-    if os.open not in getattr(os, "supports_dir_fd", set()):
+    supported_dir_fd = getattr(os, "supports_dir_fd", set())
+    if os.open not in supported_dir_fd or os.stat not in supported_dir_fd:
         raise DropboxProvisioningError("credentials_platform_unsupported")
 
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -265,7 +279,7 @@ def main(
     *,
     input_fn: Callable[[str], str] = input,
     secret_input: Callable[[str], str] = getpass.getpass,
-    urlopen: Callable[..., Any] = urllib.request.urlopen,
+    urlopen: Callable[..., Any] | None = None,
     output: Callable[[str], Any] = print,
     error_output: Callable[[str], Any] = lambda message: print(message, file=sys.stderr),
     stdin_is_tty: bool | None = None,
