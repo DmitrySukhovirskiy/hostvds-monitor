@@ -4,6 +4,8 @@ import json
 import os
 import http.server
 import threading
+import http.server
+import threading
 import tempfile
 import unittest
 import urllib.parse
@@ -70,6 +72,64 @@ class DropboxProvisioningTests(unittest.TestCase):
                 request, None, 302, "Found", {}, "https://attacker.invalid/token"
             )
         )
+
+    def test_default_transport_does_not_follow_http_redirects(self) -> None:
+        requests = []
+
+        class RedirectHandler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                requests.append(("POST", self.path))
+                self.send_response(302)
+                self.send_header("Location", "/capture")
+                self.end_headers()
+
+            def do_GET(self):
+                requests.append(("GET", self.path))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
+        endpoint = f"http://127.0.0.1:{server.server_port}/token"
+        with patch("hostvds_monitor.dropbox_provisioning._TOKEN_ENDPOINT", endpoint):
+            with self.assertRaises(DropboxProvisioningError) as caught:
+                _exchange_authorization_code("key", "secret", "code")
+        self.assertEqual(str(caught.exception), "oauth_exchange_failed")
+        self.assertEqual(requests, [("POST", "/token")])
+
+    def test_code_exchange_rejects_non_200_status(self) -> None:
+        with self.assertRaisesRegex(DropboxProvisioningError, "oauth_exchange_failed"):
+            _exchange_authorization_code(
+                "app-key", "app-secret", "one-time-code",
+                urlopen=lambda request, timeout: FakeResponse(
+                    {"refresh_token": "synthetic-token"}, status=400
+                ),
+            )
+
+    def test_code_exchange_rejects_oversized_and_malformed_responses(self) -> None:
+        class RawResponse(FakeResponse):
+            def __init__(self, body):
+                self.body = body
+                self.status = 200
+
+        for body, expected in (
+            (b"x" * (64 * 1024 + 1), "oauth_response_invalid"),
+            (b"{not-json", "oauth_response_invalid"),
+            (b"[]", "oauth_response_invalid"),
+        ):
+            with self.subTest(expected=expected, size=len(body)):
+                with self.assertRaisesRegex(DropboxProvisioningError, expected):
+                    _exchange_authorization_code(
+                        "app-key", "app-secret", "one-time-code",
+                        urlopen=lambda request, timeout, body=body: RawResponse(body),
+                    )
 
     def test_default_transport_does_not_follow_http_redirects(self) -> None:
         requests = []
@@ -215,6 +275,25 @@ class DropboxProvisioningTests(unittest.TestCase):
                 )
         self.assertFalse(self.path.exists())
 
+    def test_partial_credential_write_is_removed(self) -> None:
+        real_write = os.write
+        calls = 0
+
+        def partial_then_fail(fd, data):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_write(fd, data[:5])
+            raise OSError("synthetic write failure")
+
+        with patch("hostvds_monitor.dropbox_provisioning.os.write", side_effect=partial_then_fail):
+            with self.assertRaisesRegex(DropboxProvisioningError, "credentials_file_write_failed"):
+                _write_credentials(
+                    "synthetic-app-key", "synthetic-app-secret", "synthetic-refresh-token",
+                    path=self.path, runner=self.runner,
+                )
+        self.assertFalse(self.path.exists())
+
     def test_refuses_to_overwrite_existing_credentials(self) -> None:
         self.path.write_text("existing", encoding="utf-8")
         with self.assertRaisesRegex(DropboxProvisioningError, "credentials_file_already_exists"):
@@ -245,6 +324,43 @@ class DropboxProvisioningTests(unittest.TestCase):
                 "app-key", " app-secret", "refresh-token", path=self.path, runner=self.runner
             )
         self.assertFalse(self.path.exists())
+
+    def test_cli_synthetic_happy_path_keeps_secrets_out_of_output(self) -> None:
+        prompts = iter(["synthetic-app-key"])
+        hidden = iter(["synthetic-app-secret", "synthetic-auth-code"])
+        output = []
+        errors = []
+        runner = SimpleNamespace(pw_uid=1001, pw_gid=1001)
+        with (
+            patch("hostvds_monitor.dropbox_provisioning.os.geteuid", return_value=0),
+            patch("hostvds_monitor.dropbox_provisioning.pwd.getpwnam", return_value=runner),
+            patch("hostvds_monitor.dropbox_provisioning._check_destination") as check,
+            patch(
+                "hostvds_monitor.dropbox_provisioning._exchange_authorization_code",
+                return_value="synthetic-refresh-token",
+            ) as exchange,
+            patch("hostvds_monitor.dropbox_provisioning._write_credentials") as write,
+        ):
+            result = main(
+                argv=[],
+                input_fn=lambda prompt: next(prompts),
+                secret_input=lambda prompt: next(hidden),
+                output=output.append,
+                error_output=errors.append,
+                stdin_is_tty=True,
+                stdout_is_tty=True,
+            )
+        self.assertEqual(result, 0)
+        self.assertEqual(errors, [])
+        check.assert_called_once()
+        exchange.assert_called_once_with(
+            "synthetic-app-key", "synthetic-app-secret", "synthetic-auth-code",
+            urlopen=None,
+        )
+        write.assert_called_once()
+        joined = "\n".join(output)
+        for secret in ("synthetic-app-secret", "synthetic-auth-code", "synthetic-refresh-token"):
+            self.assertNotIn(secret, joined)
 
     def test_cli_synthetic_happy_path_keeps_secrets_out_of_output(self) -> None:
         prompts = iter(["synthetic-app-key"])
