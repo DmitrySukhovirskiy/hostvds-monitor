@@ -247,7 +247,10 @@ class DropboxProvisioningTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
     def test_cli_synthetic_happy_path_keeps_secrets_out_of_output(self) -> None:
-        prompts = iter(["synthetic-app-key"])
+        prompts = iter([
+            "synthetic-app-key",
+            "CONFIRM DROPBOX ACCOUNT, FOLDER AND ACCESS TYPE",
+        ])
         hidden = iter(["synthetic-app-secret", "synthetic-auth-code"])
         output = []
         errors = []
@@ -282,6 +285,36 @@ class DropboxProvisioningTests(unittest.TestCase):
         joined = "\n".join(output)
         for secret in ("synthetic-app-secret", "synthetic-auth-code", "synthetic-refresh-token"):
             self.assertNotIn(secret, joined)
+
+    def test_cli_requires_explicit_account_folder_and_access_confirmation(self) -> None:
+        prompts = iter(["synthetic-app-key", "NO"])
+        hidden = iter(["synthetic-app-secret"])
+        output = []
+        errors = []
+        runner = SimpleNamespace(pw_uid=1001, pw_gid=1001)
+        with (
+            patch("hostvds_monitor.dropbox_provisioning.os.geteuid", return_value=0),
+            patch("hostvds_monitor.dropbox_provisioning.pwd.getpwnam", return_value=runner),
+            patch("hostvds_monitor.dropbox_provisioning._check_destination"),
+            patch(
+                "hostvds_monitor.dropbox_provisioning._exchange_authorization_code"
+            ) as exchange,
+            patch("hostvds_monitor.dropbox_provisioning._write_credentials") as write,
+        ):
+            result = main(
+                argv=[],
+                input_fn=lambda prompt: next(prompts),
+                secret_input=lambda prompt: next(hidden),
+                output=output.append,
+                error_output=errors.append,
+                stdin_is_tty=True,
+                stdout_is_tty=True,
+            )
+        self.assertEqual(result, 2)
+        self.assertEqual(errors, ["Error: dropbox_scope_not_confirmed"])
+        self.assertEqual(output, [])
+        exchange.assert_not_called()
+        write.assert_not_called()
 
     def test_cli_rejects_non_root_before_prompting(self) -> None:
         prompt = unittest.mock.Mock()
