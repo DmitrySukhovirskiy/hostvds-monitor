@@ -1,6 +1,6 @@
 # ADR-0002: Local runner and read-only Dropbox integration
 
-- Status: Design baseline retained. Dropbox metadata measurement, SDK normalization, injected-client adapter, fixed task composition, and a confirmation-gated manual-runner library function are implemented with synthetic tests. Production client creation, OAuth, live access, CLI registration, deployment, and scheduling remain unapproved/unimplemented.
+- Status: Design baseline retained. Dropbox metadata measurement, SDK normalization, injected-client adapter, fixed task composition, and a confirmation-gated manual-runner library function are implemented with synthetic tests. OAuth app setup/consent, live access, task-runner wiring, deployment, and scheduling remain unapproved/unimplemented.
 - Date: 2026-12-13 (UTC+3)
 - Scope: architecture and threat model only. No credentials, Dropbox app, VPS connection, deployment, live scan, or scheduler is created by this ADR.
 
@@ -10,7 +10,7 @@ The repository currently has:
 
 - Strict task-registry validation with at most three active tasks and exact approved provider/path pairs.
 - A no-follow local directory measurement primitive and a fixed-scope VPS adapter for `/srv/temp-convert/`.
-- A metadata-only Dropbox folder measurement contract, SDK model/error normalizer, and fixed-path adapter around an explicitly injected SDK-shaped client. Tests use fake clients and generated models from the pinned SDK; no client is constructed and no network call is made.
+- A metadata-only Dropbox folder measurement contract, SDK model/error normalizer, fixed-path adapter, strict private credential-file loader, and SDK client-construction helper. Synthetic tests use fake clients/factories and generated models from the pinned SDK; no credential is read from a real file and no API request is made.
 - A fixed task composition layer that validates the registry and supplies only the two approved provider keys.
 - A confirmation-gated manual-runner library function that requires an injected adapter factory; it is not registered as a console script and the existing CLI remains read-only.
 - An adapter-injected coordinator that never discovers adapters automatically.
@@ -108,13 +108,14 @@ The following code-only stages are implemented and covered by synthetic tests:
 1. Dropbox result contract and stable error mapping using SDK-shaped models and fake objects.
 2. Recursive metadata pagination and byte aggregation, including incomplete-page handling, cursor safeguards, rate-limit/error mapping, and fail-closed mounted-folder handling. No content-download operation is exposed.
 3. Fixed task composition for the approved VPS and Dropbox target contracts, with explicit provider injection and no dynamic imports or task-controlled code paths.
-4. A confirmation-gated manual-runner library function with exact task/target/threshold preflight and exit codes. It still requires a caller-supplied adapter factory; no production factory or console-script registration exists, and the existing CLI remains read-only.
-5. Synthetic tests cover adapter normalization, fake-client pagination, independent provider results, confirmation/preflight failures, journal persistence, and report behavior. They do not prove live provider compatibility or live filesystem permissions.
+4. A confirmation-gated manual-runner library function with exact task/target/threshold preflight and exit codes. It still requires a caller-supplied adapter factory; no production task composition or console-script registration exists, and the existing CLI remains read-only.
+5. A strict Dropbox credential-file loader and SDK client-construction helper. The loader requires an explicit absolute path, checks path components without following symlinks, validates file ownership/mode/link count/size, rejects duplicate JSON keys, and sanitizes errors. The official SDK is pinned as a runtime dependency. This helper is not wired into execution and has no real credentials.
+6. Synthetic tests cover adapter normalization, fake-client pagination, independent provider results, confirmation/preflight failures, journal persistence, report behavior, and credential-file safety. They do not prove live provider compatibility or live filesystem permissions.
 
 Remaining stages require separate reviewed work:
 
-6. Decide whether to add a dedicated executable/console entry point, after a further threat review of how a production adapter factory would be supplied. Keep the existing read-only CLI unchanged.
-7. Conduct a threat review and request separate approval before any VPS permission check beyond already-authorized read-only inspection, credential setup, deployment, or live scan.
+7. Design and review the exact production composition/one-shot executable, keeping the existing read-only CLI unchanged and ensuring credentials are loaded only by the explicit runner identity.
+8. Confirm Dropbox folder identity and app access type, then request separate approval before OAuth consent, provisioning a credential file, VPS permission checks, deployment, or live scan.
 
 Do not combine these steps into one large change. Do not enable scheduling in these implementation PRs.
 
@@ -136,3 +137,8 @@ Until each relevant gate is explicitly approved, remain in GitHub-only design an
 ## 10. Explicit non-goals
 
 This ADR does not authorize or implement: VPS/Dropbox connections, OAuth app creation or consent, credential storage, SSH setup, server package installation, users/groups/ACL changes, state-directory creation or permission changes, systemd services/timers, live folder traversal, monitoring execution, alerts, or any data mutation.
+
+
+## 11. Credential loader implementation boundary
+
+The new `dropbox_credentials.py` module accepts an explicit credential path and constructs a Dropbox SDK client from the three required values (`app_key`, `app_secret`, `refresh_token`). The JSON file must be owned by the effective runner user, have mode `0600` or `0400`, be a single-link regular file, and reside in a non-writable real parent directory. Path components are opened without following symlinks; duplicate JSON keys and unknown/missing fields are rejected. The loader does not create files, change permissions, or select a default path. The SDK client helper constructs the client but does not make an API request. This module is not wired into the task runner or CLI. OAuth app setup, consent, real credential provisioning, network access, and live measurements remain unapproved.
