@@ -94,6 +94,32 @@ class ManualRunnerTests(unittest.TestCase):
             self.assertFalse(journal.exists())
         self.assertIn("explicit_confirmation_required", stderr.getvalue())
 
+    def test_duplicate_runner_options_are_rejected_before_factory_and_journal(self):
+        duplicate_options = (
+            ("--config", "another-tasks.json"),
+            ("--task-id", "ANOTHER-TASK"),
+            ("--journal", "another-runs.jsonl"),
+            ("--confirm",),
+        )
+        for duplicate in duplicate_options:
+            with self.subTest(option=duplicate[0]):
+                calls, stderr = [], io.StringIO()
+                with tempfile.TemporaryDirectory() as directory:
+                    config, journal = self._files(directory)
+                    argv = [
+                        "--config", str(config),
+                        "--task-id", "VPS-DAILY-001",
+                        "--journal", str(journal),
+                        "--confirm",
+                        *duplicate,
+                    ]
+                    with contextlib.redirect_stderr(stderr):
+                        code = main(argv, adapter_factory=self._factory(calls))
+                    self.assertEqual(code, 2)
+                    self.assertEqual(calls, [])
+                    self.assertFalse(journal.exists())
+                self.assertIn("duplicate_option", stderr.getvalue())
+
     def test_confirmed_run_invokes_only_fixed_fake_adapters_and_appends(self):
         calls, stdout = [], io.StringIO()
         with tempfile.TemporaryDirectory() as directory:
