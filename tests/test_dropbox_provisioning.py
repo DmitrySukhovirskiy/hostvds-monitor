@@ -169,6 +169,7 @@ class DropboxProvisioningTests(unittest.TestCase):
         errors = []
         with patch("hostvds_monitor.dropbox_provisioning.os.geteuid", return_value=0):
             result = main(
+                argv=[],
                 input_fn=prompt,
                 secret_input=prompt,
                 error_output=errors.append,
