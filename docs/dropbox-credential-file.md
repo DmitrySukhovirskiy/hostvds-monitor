@@ -65,7 +65,9 @@ monitoring CLI and has not been installed or executed on the VPS.
   code input. No secret or code is accepted in command-line arguments.
 - The authorization request asks for offline access and exactly
   `account_info.read` plus `files.metadata.read`; no redirect URI is used.
-  The helper exchanges the code only at Dropbox's OAuth token endpoint. It
+  HTTP redirects are rejected during token exchange so the Basic-auth header
+  cannot be forwarded to another endpoint. The helper exchanges the code only
+  at Dropbox's OAuth token endpoint. It
   does not call Dropbox account, quota, or file metadata APIs.
 - The refresh token is never printed. The helper creates the destination with
   exclusive/no-follow semantics, verifies a single-link regular file owned by
