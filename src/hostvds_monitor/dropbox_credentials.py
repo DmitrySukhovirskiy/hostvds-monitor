@@ -47,6 +47,7 @@ def _credential_path(value: str | os.PathLike[str]) -> Path:
         or not hasattr(os, "O_NOFOLLOW")
         or not hasattr(os, "O_DIRECTORY")
         or os.open not in getattr(os, "supports_dir_fd", set())
+        or os.stat not in getattr(os, "supports_dir_fd", set())
     ):
         raise DropboxCredentialError("credentials_path_invalid")
     return path
