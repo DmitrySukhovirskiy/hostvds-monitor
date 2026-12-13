@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, feat/one-run-dropbox-threshold]
+    branches: [main, 'feat/**']
   pull_request:
     branches: [main]
 
