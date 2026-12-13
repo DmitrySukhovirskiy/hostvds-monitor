@@ -1,11 +1,11 @@
 # Journal path security
 
-- Status: implementation and synthetic tests; no live runner approval.
-- Scope: secure local path validation and append-only JSONL persistence.
+- Status: local implementation and synthetic tests; no live runner approval.
+- Scope: secure local path validation and append-only JSONL persistence only. Other project components and their separate approval gates are documented elsewhere.
 
 ## Accepted path contract
 
-The manual runner accepts only an explicit absolute journal path. The path must not contain a parent-directory (..) component. The parent directory must already exist; the runner and journal module never create it.
+The manual runner accepts only an explicit absolute journal path. The path must not contain a parent-directory (`..`) component. The parent directory must already exist; the runner and journal module never create it.
 
 Every component of the parent path is opened separately from the filesystem root with directory-only and no-follow flags. A symbolic link anywhere in the parent chain is rejected. The immediate parent directory must be owned by the effective user and must not be group- or other-writable.
 
@@ -21,11 +21,10 @@ Platforms without O_NOFOLLOW, O_DIRECTORY, or dir_fd support fail closed. No fal
 
 ## Non-goals and remaining approval gates
 
-- No journal directory is provisioned by this change.
-- No server path such as /var/lib/task-state/ is assumed to be the local runner's journal location.
-- No ownership, permissions, ACLs, or directories are changed outside the explicitly selected journal file.
-- No VPS or Dropbox adapter is created, imported, or invoked.
-- No credentials, OAuth, network access, measurements, scheduler, retries, or deployment are added.
-- --confirm remains an execution acknowledgement only; it is not authorization for a live run or for provisioning a journal location.
+- This journal subsystem does not provision a server-side journal directory or alter filesystem ownership/permissions.
+- The proposed runner journal location is a separate `/var/lib/hostvds-monitor/` directory, not the existing root-only `/var/lib/task-state/` tree. See `docs/vps-deployment-runbook.md`; the proposal has not been applied.
+- The journal subsystem does not create, import, or invoke VPS/Dropbox adapters. The separate monitoring application contains those adapters, but they are outside this document's scope.
+- This module does not provision credentials, perform OAuth/network access, run measurements, schedule work, retry, or deploy software.
+- `--confirm` remains an execution acknowledgement only; it is not authorization for a live run or for provisioning a journal location.
 
 Before any future live execution, the operator must separately approve the execution host/identity and exact journal directory. The directory must exist and satisfy the ownership and permission policy above.

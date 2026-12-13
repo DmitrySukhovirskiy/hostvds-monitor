@@ -2,7 +2,7 @@
 
 ## 1. Scope and security posture
 
-`hostvds-monitor` is a security-first project for the VPS `server-r4ho75`. The repository contains registry validation, a local no-follow measurement primitive, a fixed-scope VPS adapter, metadata-only Dropbox measurement, an injected SDK-shaped client adapter, a strict local Dropbox credential-file loader and SDK client-construction helper, an adapter-injected task coordinator, a sanitized journal/report library, an explicit journal workflow, and a read-only CLI. None of these components is automatically scheduled or connected to a live VPS/Dropbox environment.
+`hostvds-monitor` is a security-first project for the VPS `server-r4ho75`. The repository contains registry validation, local no-follow measurement, fixed-scope VPS and metadata-only Dropbox adapters, a pinned Dropbox SDK integration, strict credential-file loading, a separate interactive OAuth provisioning utility, an adapter-injected task coordinator, a sanitized journal/report library, an explicit journal workflow, and read-only and confirmation-gated CLIs. None is automatically scheduled or connected to a live VPS/Dropbox environment.
 
 The repository is public. Treat every committed file as publicly readable. Do not rely on repository visibility as a security boundary.
 
@@ -14,13 +14,14 @@ Never commit passwords, API tokens, access keys, recovery codes, SSH private key
 
 - Use read-only access for monitoring wherever possible.
 - Grant each integration only the permissions required for its task.
-- Do not create or install SSH keys, access tokens, or service credentials as part of this code-only stage. The credential loader only reads an explicitly supplied private file; it does not provision one or initiate OAuth.
+- The separate Dropbox provisioning utility is implemented but has not been installed or run. It exchanges an authorization code and creates a protected local credential file; it does not scan folders or invoke monitoring APIs.
+- The credential loader reads only an explicitly supplied private file. The production Dropbox provider constructs its SDK client lazily and exposes only quota and metadata-listing operations.
 - Do not connect the VPS to GitHub Actions.
 - Do not expose an SSH endpoint or remote command runner through GitHub.
 - Do not run arbitrary shell commands received from repository files, issues, pull requests, or workflow inputs.
 - The coordinator and workflow invoke only adapters explicitly passed by their caller; neither discovers or imports a live adapter automatically.
 - The workflow writes only to the exact journal path explicitly supplied by its caller; it does not create parent directories.
-- The existing `hostvds-monitor` CLI does not load adapters, call the coordinator/workflow, make network requests, execute tasks, or write files. A separate `hostvds-monitor-manual` command requires explicit paths and `--confirm`, validates the task/journal/credentials, and refuses production composition when running as root, unless the effective OS username is exactly `dc-agent`, or unless the hostname is `server-r4ho75`.
+- The existing `hostvds-monitor` CLI remains read-only. The separate `hostvds-monitor-manual` command requires explicit paths and `--confirm`, validates the task/journal/credentials, and refuses production composition when running as root, unless the effective OS username is exactly `dc-agent`, or unless the hostname is `server-r4ho75`.
 
 Any remote administration design requires a separate threat review, narrowly scoped permissions, and explicit user approval before implementation.
 
@@ -63,6 +64,6 @@ Do not publish exploitable details, credentials, or private server data in publi
 
 ## 10. Current implementation boundary
 
-Implemented: configuration validation, no-follow local measurement, fixed-scope VPS adapter, adapter-injected coordinator, append-only journal helper, deterministic report formatter, explicit journal workflow, read-only CLI, and synthetic unit tests.
+Implemented in source and covered by synthetic tests: configuration validation, no-follow local measurement, fixed-scope VPS adapter, Dropbox metadata measurement and pinned SDK adapter, strict credential-file loading, separate interactive OAuth provisioning utility, fixed production composition, adapter-injected coordinator, append-only journal helper, deterministic report formatter, explicit journal workflow, read-only CLI, and confirmation-gated one-shot runner.
 
-Implemented in the separate one-shot command but not deployed: strict Dropbox credential-file loading, SDK client construction, and fixed production composition. Not implemented: Dropbox OAuth consent/app setup, provisioning or storing live credentials on VPS, live measurements, VPS deployment, scheduler, alerts, or live state synchronization. The command is not approved for live execution. GitHub Actions remains repository-only CI. Code changes and synthetic tests do not authorize a live VPS run.
+Not performed or authorized: Dropbox app creation/configuration, OAuth consent, real credential provisioning, live Dropbox quota/metadata API requests, VPS deployment, live measurements, scheduler, alerts, or live state synchronization. The provisioning and runner commands are not approved for live execution. GitHub Actions remains repository-only CI. Code changes and synthetic tests do not authorize a live VPS run.

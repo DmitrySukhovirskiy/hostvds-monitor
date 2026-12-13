@@ -13,6 +13,7 @@ dependencies = ["dropbox==12.2.5"]
 [project.scripts]
 hostvds-monitor = "hostvds_monitor.cli:main"
 hostvds-monitor-manual = "hostvds_monitor.manual_entrypoint:main"
+hostvds-monitor-provision-dropbox = "hostvds_monitor.dropbox_provisioning:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

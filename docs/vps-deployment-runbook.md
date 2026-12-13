@@ -60,3 +60,32 @@ Do not create a systemd service or timer as part of this proposal. In particular
 - Do not change the SSH configuration, firewall, ports, certificates, 3X-UI, Docker containers, or other VPS services for this monitoring project.
 - Do not install credentials or connect the VPS to GitHub Actions.
 - Do not modify, delete, move, rename, or download user data during monitoring.
+
+
+## 6. Future credential provisioning command (separate approval required)
+
+After the package is installed and the approved configuration parent exists as
+`root:dc-agent` mode `0750`, a separately approved interactive session may
+run:
+
+```bash
+sudo hostvds-monitor-provision-dropbox
+```
+
+This command is a one-time provisioning utility, not the monitoring runner.
+It requires a real interactive terminal and root only so it can create
+`/etc/hostvds-monitor/dropbox-credentials.json` with owner
+`dc-agent:dc-agent` and mode `0600`. The monitoring runner itself must still
+run as `dc-agent`, never root.
+
+The helper prompts for the App Key, hides App Secret and authorization-code
+input, displays the Dropbox authorization URL, and performs only the OAuth
+authorization-code token exchange. It does not call quota or file metadata
+endpoints, inspect Dropbox folders, run a measurement, or create a schedule.
+It refuses to overwrite an existing credential file and does not create or
+repair parent directories or permissions.
+
+Do not run this command until OAuth consent and credential provisioning have
+been separately approved. Its implementation and synthetic tests in GitHub
+do not authorize an OAuth session, secret entry, VPS installation, credential
+creation, or a live monitoring run.

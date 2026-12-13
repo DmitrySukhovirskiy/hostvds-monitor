@@ -16,7 +16,7 @@ The adapter returns a structured `VPSMeasurementResult` with provider, target ID
 
 ## Permission boundary
 
-The adapter never attempts to repair permissions. It does not use sudo, alter ownership/groups/ACLs/modes, or retry a permission failure through another identity. The confirmed current state of `dc-agent` is therefore reported as `permission_denied` until a separately approved access change is made.
+The adapter never attempts to repair permissions. It does not use sudo, alter ownership/groups/ACLs/modes, or retry a permission failure through another identity. The actual read/traverse permission of `dc-agent` on `/srv/temp-convert/` has not been checked as part of this code-only audit. If a separately approved read-only check or future run receives a permission error, report `permission_denied`; do not change permissions or fall back to another identity.
 
 ## Tests
 

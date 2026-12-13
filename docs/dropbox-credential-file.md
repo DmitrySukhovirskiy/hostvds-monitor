@@ -39,8 +39,44 @@ The Dropbox SDK is now a pinned runtime dependency (`dropbox==12.2.5`), not mere
 
 - Configure the Dropbox app for the narrowest applicable access type and exactly the required read scopes: `files.metadata.read` for `/TempFile.org` metadata and `account_info.read` for `users/get_space_usage`. The latter is required to calculate verified free account quota and the one-run threshold. Do not request content-write scopes. Whether App Folder or Full Dropbox access can reach the existing `/TempFile.org` location must be confirmed before app creation or authorization; Full Dropbox access is a residual-risk decision, not an assumed default.
 - The user must complete the official Dropbox consent flow. Never paste the refresh token, app secret, or app key into chat, Git, Notion, task JSON, shell history, reports, or logs.
-- The helper is wired only into the separate confirmation-gated `hostvds-monitor-manual` composition. It is not wired into the existing read-only CLI or any timer, and it has not been deployed to the VPS.
+- `create_dropbox_sdk_client()` is used by the production Dropbox provider, which is available only through the separate confirmation-gated `hostvds-monitor-manual` composition. The standalone `hostvds-monitor-provision-dropbox` command described below only provisions the local credential file; it is not wired into the read-only CLI, the manual monitoring execution path, or any timer. Neither command has been deployed to the VPS.
 - The production Dropbox provider first calls `users_get_space_usage()` and validates the documented individual/team allocation fields. It then calculates `configured_limit_bytes + floor(free_bytes * 0.95)` and performs the complete metadata listing. If quota lookup or validation fails, it returns `quota_unavailable` and does not scan the folder. For team allocation without a per-member cap, usable free space is team remaining space. If a non-zero member cap is configured, member usage is exposed only as a cached value without a freshness timestamp; the provider fails closed with `quota_unavailable` and skips the folder scan. No credential file has been created and no client has contacted Dropbox. The production composition refuses to build adapters unless the local hostname is exactly `server-r4ho75`; this is an accidental-misuse guard, not a cryptographic host identity.
 - Selecting a server path/owner, provisioning it, creating an app, granting consent, performing a live metadata request, and deploying the runner remain separate approval gates.
 
 Synthetic tests use temporary private files and fake client factories. They do not read real credentials or make network requests.
+
+
+## Interactive provisioning helper (code-only implementation)
+
+The separate `hostvds-monitor-provision-dropbox` command is implemented for a
+future, explicitly approved provisioning session. It is not part of either
+monitoring CLI and has not been installed or executed on the VPS.
+
+- Run only from a trusted interactive root terminal after the proposed
+  `/etc/hostvds-monitor/` directory exists with owner `root:dc-agent` and
+  mode `0750`. Root is used only to create the protected file and assign its
+  owner; the monitoring runner remains the unprivileged `dc-agent` account.
+- The helper refuses non-root execution, non-interactive terminals, missing
+  runner accounts, unsafe parent directories, and an existing destination.
+  It does not create directories, overwrite credentials, or change parent
+  directory permissions.
+- It prompts for the public App Key, hides App Secret input, prints a Dropbox
+  authorization URL for the user to open, then hides the one-time authorization
+  code input. No secret or code is accepted in command-line arguments.
+- The authorization request asks for offline access and exactly
+  `account_info.read` plus `files.metadata.read`; no redirect URI is used.
+  HTTP redirects are rejected during token exchange so the Basic-auth header
+  cannot be forwarded to another endpoint. The helper exchanges the code only
+  at Dropbox's OAuth token endpoint. It
+  does not call Dropbox account, quota, or file metadata APIs.
+- The refresh token is never printed. The helper creates the destination with
+  exclusive/no-follow semantics, verifies a single-link regular file owned by
+  `dc-agent:dc-agent` with mode `0600`, and refuses to replace an existing
+  file. The protected parent remains root-managed. Error output is reduced to
+  stable codes and does not include provider response bodies or exception text.
+- The existing credential loader remains responsible for validating the file
+  again when the monitoring runner is later invoked.
+
+This command's code and synthetic tests do not authorize running it, granting
+OAuth consent, generating/using the App Secret, creating the credential file,
+or making a live monitoring request. Each remains a separate approval gate.
