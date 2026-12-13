@@ -97,6 +97,7 @@ def validate_task_registry(data: Any) -> dict[str, Any]:
         if not isinstance(targets, list) or not targets:
             raise ConfigError(f"{where}.targets must be a non-empty array")
         seen_target_ids: set[str] = set()
+        seen_target_locations: set[tuple[str, str]] = set()
         for target_index, target in enumerate(targets):
             target_where = f"{where}.targets[{target_index}]"
             if not isinstance(target, dict):
@@ -112,8 +113,13 @@ def validate_task_registry(data: Any) -> dict[str, Any]:
             provider, path = target["provider"], target["path"]
             if not isinstance(provider, str) or not isinstance(path, str):
                 raise ConfigError(f"{target_where}.provider and path must be strings")
-            if (provider, path) not in _ALLOWED_TARGETS:
+            location = (provider, path)
+            if location not in _ALLOWED_TARGETS:
                 raise ConfigError(f"{target_where}: provider/path pair is not approved")
+            if location in seen_target_locations:
+                raise ConfigError(f"{target_where}: duplicate provider/path target")
+            seen_target_locations.add(location)
+
             threshold = target["threshold_bytes"]
             if type(threshold) is not int or threshold <= 0:
                 raise ConfigError(f"{target_where}.threshold_bytes must be a positive integer")
