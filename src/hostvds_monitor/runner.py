@@ -15,6 +15,35 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _valid_utc_timestamp(value: Any) -> bool:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        return False
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return False
+    return parsed.utcoffset() == timezone.utc.utcoffset(parsed)
+
+
+def _valid_success_measurement(item: Mapping[str, Any]) -> bool:
+    """Reject malformed success payloads before they can make a task green."""
+    if not _valid_utc_timestamp(item.get("measured_at_utc")):
+        return False
+    for field in ("total_bytes", "files_count", "directories_count", "skipped_symlinks"):
+        value = item.get(field)
+        if type(value) is not int or value < 0:
+            return False
+    if type(item.get("threshold_bytes")) is not int or item["threshold_bytes"] <= 0:
+        return False
+    if type(item.get("threshold_exceeded")) is not bool:
+        return False
+    if item["threshold_exceeded"] is not (item["total_bytes"] > item["threshold_bytes"]):
+        return False
+    if item.get("error_code") is not None or not isinstance(item.get("details"), str):
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class TaskRunResult:
     task_id: str
@@ -107,7 +136,10 @@ def run_task(
                 or item.get("status") not in {"success", "failed", "incomplete"}
             ):
                 raise ValueError("adapter result does not match the approved target contract")
-            if item.get("status") != "success":
+            if item.get("status") == "success":
+                if not _valid_success_measurement(item):
+                    raise ValueError("adapter returned an invalid successful measurement")
+            else:
                 item["total_bytes"] = None
                 item["threshold_exceeded"] = None
             results.append(item)

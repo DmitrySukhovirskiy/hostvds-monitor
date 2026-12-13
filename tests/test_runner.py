@@ -97,6 +97,42 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertIsNone(item["total_bytes"])
         self.assertIsNone(item["threshold_exceeded"])
 
+    def test_success_result_rejects_negative_total(self):
+        malformed = FakeResult("vps", "vps-temp-convert", total_bytes=-1)
+        result = run_task(
+            {**TASK, "targets": [TASK["targets"][0]]},
+            adapters={"vps": lambda: malformed},
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.target_results[0]["error_code"], "adapter_error")
+
+    def test_success_result_rejects_inconsistent_threshold_flag(self):
+        malformed = FakeResult("vps", "vps-temp-convert", total_bytes=100000001, threshold_exceeded=False)
+        result = run_task(
+            {**TASK, "targets": [TASK["targets"][0]]},
+            adapters={"vps": lambda: malformed},
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.target_results[0]["error_code"], "adapter_error")
+
+    def test_success_result_rejects_boolean_byte_count(self):
+        malformed = FakeResult("vps", "vps-temp-convert", total_bytes=True)
+        result = run_task(
+            {**TASK, "targets": [TASK["targets"][0]]},
+            adapters={"vps": lambda: malformed},
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.target_results[0]["error_code"], "adapter_error")
+
+    def test_success_result_rejects_invalid_timestamp(self):
+        malformed = FakeResult("vps", "vps-temp-convert", measured_at_utc="not-a-timestamp")
+        result = run_task(
+            {**TASK, "targets": [TASK["targets"][0]]},
+            adapters={"vps": lambda: malformed},
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.target_results[0]["error_code"], "adapter_error")
+
     def test_result_is_json_serializable(self):
         import json
         result = run_task(
