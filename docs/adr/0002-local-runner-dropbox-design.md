@@ -1,6 +1,6 @@
 # ADR-0002: Local runner and read-only Dropbox integration
 
-- Status: Design baseline retained. Dropbox metadata measurement, SDK normalization, injected-client adapter, fixed task composition, and a confirmation-gated manual-runner library function are implemented with synthetic tests. OAuth app setup/consent, live access, task-runner wiring, deployment, and scheduling remain unapproved/unimplemented.
+- Status: Design baseline retained. Dropbox metadata measurement, SDK normalization, injected-client adapter, fixed task composition, strict credential loading, a production adapter composition, and a separate confirmation-gated one-shot command are implemented with synthetic tests. OAuth app setup/consent, real credentials, live access, deployment, and scheduling remain unapproved/unimplemented.
 - Date: 2026-12-13 (UTC+3)
 - Scope: architecture and threat model only. No credentials, Dropbox app, VPS connection, deployment, live scan, or scheduler is created by this ADR.
 
@@ -12,7 +12,7 @@ The repository currently has:
 - A no-follow local directory measurement primitive and a fixed-scope VPS adapter for `/srv/temp-convert/`.
 - A metadata-only Dropbox folder measurement contract, SDK model/error normalizer, fixed-path adapter, strict private credential-file loader, and SDK client-construction helper. Synthetic tests use fake clients/factories and generated models from the pinned SDK; no credential is read from a real file and no API request is made.
 - A fixed task composition layer that validates the registry and supplies only the two approved provider keys.
-- A confirmation-gated manual-runner library function that requires an injected adapter factory; it is not registered as a console script and the existing CLI remains read-only.
+- A confirmation-gated manual-runner library function plus a separate `hostvds-monitor-manual` console entry point. The entry point builds only the fixed VPS and Dropbox adapters; the existing `hostvds-monitor` CLI remains read-only.
 - An adapter-injected coordinator that never discovers adapters automatically.
 - `run_task_with_journal`, which accepts one already-validated task, explicit adapters, and an exact journal path; it produces a report and appends a sanitized JSONL record.
 - A read-only CLI. It has no task execution command.
@@ -24,25 +24,26 @@ The first approved task remains `VPS-DAILY-001`: independently measure VPS `/srv
 
 1. Keep all provider access local to the VPS runner process. GitHub Actions must never connect to the VPS or Dropbox.
 2. Start with an explicitly invoked, one-shot manual runner. No timer, daemon, automatic retry, remediation, or unattended execution in the first implementation.
-3. Preserve the existing read-only CLI. A future execution entry point must be a separate, explicit interface and must not be added until its threat review and approval gates are complete.
+3. Preserve the existing read-only CLI. The separate one-shot execution entry point must remain explicit and confirmation-gated; its installation does not approve deployment or live execution.
 4. Validate the entire registry before any adapter is called. Run only one named, enabled task from that validated registry.
 5. Supply adapters explicitly from a fixed application composition root. Never import a module, resolve a class, or execute a command based on task JSON.
 6. Keep VPS and Dropbox results independent. Missing, denied, interrupted, or partial scans are failures/incomplete results, never zero.
 7. No write, delete, move, rename, download, upload, sharing change, or remediation API is part of monitoring.
 8. Do not change the existing VPS users, groups, ACLs, firewall, services, packages, certificates, or protected state directory as an implicit part of implementation.
 
-## 3. Proposed local runner lifecycle
+## 3. Local runner lifecycle
 
-The future one-shot runner should follow this sequence:
+The implemented one-shot runner follows this sequence:
 
 1. Load a registry from a fixed, administrator-selected local path and validate it with the existing strict validator.
 2. Require an explicit task ID argument. Reject unknown, disabled, or ambiguous task IDs. Do not run every enabled task implicitly.
 3. Re-check the task contract and enforce the existing maximum of three active tasks.
-4. Construct the exact approved adapter map in code. The task file cannot select Python modules, executable paths, shell commands, credentials, or arbitrary filesystem paths.
-5. Run the existing workflow for that single task with an explicit journal path.
-6. Print the sanitized report and a separate persistence status. Exit non-zero if any target fails/is incomplete or if journal persistence fails; never disguise a journal failure as a successful audit.
-7. Close API clients and release resources. Do not retry automatically.
-8. Require a human to inspect the report. Threshold exceedance is report-only and must not trigger cleanup.
+4. Require the exact approved task contract and explicit journal path. The journal parent must already exist and pass the secure path checks.
+5. Require hostname `server-r4ho75` and validate the explicit Dropbox credential file before invoking providers. Task data cannot select Python modules, executable paths, shell commands, credentials, or arbitrary filesystem paths.
+6. Construct the exact approved adapter map in code and run the existing workflow for that single task.
+7. Print the sanitized report and a separate persistence status. Exit non-zero if any target fails/is incomplete or if journal persistence fails; never disguise a journal failure as a successful audit.
+8. Close API clients and release resources. Do not retry automatically.
+9. Require a human to inspect the report. Threshold exceedance is report-only and must not trigger cleanup.
 
 The first version should be a manually invoked one-shot process. Scheduling is a separate future decision and is not included in this design approval.
 
@@ -54,7 +55,7 @@ The first version should be a manually invoked one-shot process. Scheduling is a
 - Before deployment, perform a read-only permission check as that exact identity. If it cannot traverse/read the approved directory, return `permission_denied`. Do not use sudo, broaden permissions, change ownership/groups/ACLs, or fall back to root.
 - The runner must not modify the monitored directory or its contents.
 - The existing `/var/lib/task-state/` directory is root-owned with mode 0700 and its files are root-owned with mode 0600. Do not relax or repurpose these protections.
-- The journal path must be designed separately. Preferred option for a least-privilege runner is a dedicated state directory provisioned for the runner identity with restrictive ownership/modes (for example, a new `/var/lib/hostvds-monitor/` directory owned by the runner, mode 0700, journal file mode 0600). Creating it is a separate server change requiring explicit approval. Do not write to the existing root-only directory as an unprivileged account and do not silently change its permissions.
+- The journal path must be designed separately. Preferred option for a least-privilege runner is a dedicated state directory provisioned for the runner identity with restrictive ownership/modes (for example, a new `/var/lib/hostvds-monitor/` directory owned by the runner, mode 0700, journal file mode 0600). Creating it is a separate server change requiring explicit approval. Do not write to the existing root-only `/var/lib/task-state/` directory as an unprivileged account and do not silently change its permissions. See `docs/vps-deployment-runbook.md` for the proposed layout; it is not applied.
 - No deployment, user/group change, package installation, systemd unit, or directory provisioning is authorized by this document.
 
 ## 5. Dropbox adapter contract
@@ -114,8 +115,7 @@ The following code-only stages are implemented and covered by synthetic tests:
 
 Remaining stages require separate reviewed work:
 
-7. Design and review the exact production composition/one-shot executable, keeping the existing read-only CLI unchanged and ensuring credentials are loaded only by the explicit runner identity.
-8. Confirm Dropbox folder identity and app access type, then request separate approval before OAuth consent, provisioning a credential file, VPS permission checks, deployment, or live scan.
+7. Confirm Dropbox folder identity and app access type, then request separate approval before OAuth consent, provisioning a credential file, VPS permission checks, deployment, or live scan.
 
 Do not combine these steps into one large change. Do not enable scheduling in these implementation PRs.
 
@@ -141,4 +141,14 @@ This ADR does not authorize or implement: VPS/Dropbox connections, OAuth app cre
 
 ## 11. Credential loader implementation boundary
 
-The new `dropbox_credentials.py` module accepts an explicit credential path and constructs a Dropbox SDK client from the three required values (`app_key`, `app_secret`, `refresh_token`). The JSON file must be owned by the effective runner user, have mode `0600` or `0400`, be a single-link regular file, and reside in a non-writable real parent directory. Path components are opened without following symlinks; duplicate JSON keys and unknown/missing fields are rejected. The loader does not create files, change permissions, or select a default path. The SDK client helper constructs the client but does not make an API request. This module is not wired into the task runner or CLI. OAuth app setup, consent, real credential provisioning, network access, and live measurements remain unapproved.
+The new `dropbox_credentials.py` module accepts an explicit credential path and constructs a Dropbox SDK client from the three required values (`app_key`, `app_secret`, `refresh_token`). The JSON file must be owned by the effective runner user, have mode `0600` or `0400`, be a single-link regular file, and reside in a non-writable real parent directory. Path components are opened without following symlinks; duplicate JSON keys and unknown/missing fields are rejected. The loader does not create files, change permissions, or select a default path. The SDK client helper constructs the client but does not make an API request. This module is used only by the separate confirmation-gated one-shot production composition; it is not wired into the existing read-only CLI or any timer. OAuth app setup, consent, real credential provisioning, network access, and live measurements remain unapproved.
+
+
+## 12. One-shot command and production composition boundary
+
+The separate `hostvds-monitor-manual` console command requires explicit `--config`, `--task-id`, `--journal`, `--credentials`, and `--confirm` arguments. It delegates to the existing confirmation-gated runner only after parsing; the runner validates the registry, exact approved task/targets/thresholds, and journal path before calling the adapter factory. The production composition rejects effective UID 0, requires the hostname to equal `server-r4ho75`, then validates the credential file before returning adapters. The hostname check is an accidental-misuse guard, not a cryptographic identity check. The Dropbox SDK client is created lazily only when the Dropbox provider runs and is closed after the scan when the SDK exposes a close method. The VPS provider remains fixed to `/srv/temp-convert/` and performs no shell/SSH/sudo operations. The existing `hostvds-monitor` CLI remains read-only. This code is not deployed; the example registry is disabled by default; no real credentials or journal path are provisioned; no live run or schedule is authorized.
+
+
+## 13. Deployment plan boundary
+
+`docs/vps-deployment-runbook.md` records a proposed directory/ownership layout and a staged deployment sequence. It is not an installation script and does not authorize creating `/etc/hostvds-monitor/`, `/var/lib/hostvds-monitor/`, a service unit, or a timer. The existing root-only `/var/lib/task-state/` remains unchanged. The `dc-agent` account is only a candidate until its identity and suitability are confirmed; do not assume permissions on `/srv/temp-convert/`. Any permission check, package install, credential provisioning, deployment, and first live run requires its own explicit approval.

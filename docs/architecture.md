@@ -10,7 +10,7 @@
 - **The VPS** is the proposed future location for a local runner and protected secondary operational journal, subject to separate approval.
 - **GitHub** stores source code, documentation, tests, and version history. It must not store live server state or secrets.
 
-The planned VPS state directory is `/var/lib/task-state/`, with `current/`, `history/`, and `backups/`. The existing server-side directory and file permissions are recorded in Notion. No changes are authorized by this document.
+The existing VPS state directory is `/var/lib/task-state/`, with `current/`, `history/`, and `backups/`, and is protected separately with root-only access. Do not repurpose or relax it for the runner. A proposed separate runner layout is documented in `docs/vps-deployment-runbook.md`; no changes are authorized by this document.
 
 ## 3. Task model
 
@@ -36,7 +36,7 @@ The implemented composition layer validates the complete registry, selects one e
 7. Return a JSON-serializable run result.
 8. The optional library workflow can accept that result, append its sanitized form to a caller-selected journal, and render the deterministic report. A journal failure is reported separately and does not rewrite the measurement outcome.
 
-The coordinator itself remains free of persistence and reporting side effects. The workflow is not called by the CLI and is not scheduled.
+The coordinator itself remains free of persistence and reporting side effects. The existing read-only CLI does not call the workflow. The separate `hostvds-monitor-manual` entry point invokes the confirmation-gated runner for one task only; it is not scheduled.
 
 An adapter exception is converted to a sanitized `adapter_error`. Non-success adapter results never retain a numeric size or threshold comparison.
 
@@ -51,7 +51,7 @@ Purpose: check the total size of two locations independently:
 
 Threshold: `100000000` bytes for each location separately. The check is read-only and report-only. It must not delete, move, rename, or modify files.
 
-The example registry remains disabled by default. The metadata-only Dropbox measurement and SDK-shaped client adapter are implemented and covered by synthetic tests. The adapter accepts an already-created client object from its caller; it does not create a production client, perform OAuth, read credentials, or make network requests. Live Dropbox access remains unimplemented and unauthorized.
+The example registry remains disabled by default. The metadata-only Dropbox measurement, SDK adapter, strict credential-file loader, SDK client-construction helper, and fixed production composition are implemented and covered by synthetic tests. The manual command validates credentials and constructs the client only after explicit confirmation and preflight; the actual Dropbox API request occurs only when the Dropbox provider runs. No OAuth consent or live Dropbox access has been performed or authorized.
 
 ## 6. Repository layout
 
@@ -66,26 +66,30 @@ The repository contains:
 - `src/hostvds_monitor/dropbox_sdk_client.py` — fixed-path adapter around an explicitly injected SDK-shaped client.
 - `src/hostvds_monitor/runner.py` — adapter-injected task coordinator.
 - `src/hostvds_monitor/composition.py` — complete-registry validation and exact one-task composition.
-- `src/hostvds_monitor/manual_runner.py` — explicit manual-run approval contract and runner orchestration.
+- `src/hostvds_monitor/manual_runner.py` — confirmation-gated one-shot runner orchestration.
+- `src/hostvds_monitor/manual_entrypoint.py` — separate `hostvds-monitor-manual` console entry point; the existing read-only CLI is unchanged.
+- `src/hostvds_monitor/production.py` — fixed production adapter composition, explicit hostname guard, credential preflight, and lazy Dropbox client lifecycle.
+- `src/hostvds_monitor/dropbox_credentials.py` — no-follow private credential-file loader and Dropbox SDK client constructor.
 - `src/hostvds_monitor/workflow.py` — explicit journal-and-report workflow.
 - `src/hostvds_monitor/journal.py` — append-only JSONL serialization and sanitized persistence helper.
 - `src/hostvds_monitor/report.py` — deterministic plain-text report formatter.
 - `docs/journal-and-reports.md` — journal/report behavior and boundaries.
+- `docs/vps-deployment-runbook.md` — proposed deployment paths, owners/modes, and approval sequence; not applied to the server.
 - `tests/` — synthetic unit tests, including workflow and CLI tests.
 
 ## 7. CLI boundary
 
-The CLI exposes only three read-only subcommands:
+The existing `hostvds-monitor` CLI exposes only three read-only subcommands:
 
 - `tasks` loads a registry and lists task metadata and targets.
 - `validate` loads and validates a registry.
 - `report` reads an existing run-record JSON file and prints a sanitized deterministic report.
 
-The CLI does not import/select adapters, call `run_task` or the journal workflow, perform measurements, connect to VPS/Dropbox, write files, append to the journal, or schedule tasks. There is deliberately no task-execution subcommand.
+The existing read-only CLI does not import/select adapters, call `run_task` or the journal workflow, perform measurements, connect to VPS/Dropbox, write files, append to the journal, or schedule tasks. There is deliberately no task-execution subcommand in that CLI. The separate `hostvds-monitor-manual` command requires explicit `--config`, `--task-id`, `--journal`, `--credentials`, and `--confirm`; it refuses to compose production adapters when running as root or unless the hostname is exactly `server-r4ho75`. The example registry is disabled by default. This command is not deployed or authorized for a live run.
 
 ## 8. Technology boundaries
 
-- Python: validation, measurement, result coordination, journal serialization, report formatting, and read-only CLI.
+- Python: validation, measurement, result coordination, journal serialization, report formatting, read-only CLI, and separate confirmation-gated one-shot runner.
 - JSON: task definitions and configuration examples.
 - JSONL: append-only execution records. The library append function is now called by the explicit workflow, but is not wired into the coordinator or CLI.
 - GitHub: source control and code review.
@@ -133,12 +137,16 @@ Implemented in source and covered by synthetic tests:
 - Deterministic plain-text report formatter with control-character escaping.
 - Explicit library workflow integrating one task result, append-only journaling, and report formatting.
 - Read-only CLI for task listing, registry validation, and rendering an existing run record.
+- Strict Dropbox credential-file loading with no-follow path traversal, owner/mode/link-count/size checks, duplicate-key rejection, and sanitized errors.
+- Pinned Dropbox SDK runtime dependency and SDK client-construction helper.
+- Fixed production adapter composition; Dropbox client construction is lazy and the client is closed after its scan when supported.
+- Separate `hostvds-monitor-manual` one-shot command with mandatory confirmation, explicit inputs, exact task preflight, and hostname guard.
 - GitHub Actions unit-test workflow with `contents: read` only.
 
 Not implemented:
-- Production Dropbox client construction, OAuth authorization/credential storage, and live Dropbox API access.
-- Live VPS or Dropbox measurements.
-- Task-execution CLI, workflow integration into the CLI, deployment, local VPS runner, or scheduling.
+- Dropbox app creation, OAuth consent, real credential provisioning, and live Dropbox API access.
+- Live VPS or Dropbox measurements, actual VPS permission verification, and deployment.
+- Provisioned journal directory, service identity configuration, systemd service/timer, or scheduling.
 - Alerts, retention, or live state synchronization.
 
-The current CI does not connect to VPS or Dropbox. No live execution or server-side change is authorized by this implementation.
+The current CI does not connect to VPS or Dropbox. The manual runner is code-only and is not deployed. No live execution, credential provisioning, or server-side change is authorized by this implementation.
