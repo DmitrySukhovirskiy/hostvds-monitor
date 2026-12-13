@@ -10,10 +10,20 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 from .config import ConfigError, load_task_registry
 from .report import format_run_report
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous repeated member names in an input JSON object."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -59,7 +69,9 @@ def _validate(config_path: str) -> int:
 def _render_report(input_path: str) -> int:
     try:
         with Path(input_path).open("r", encoding="utf-8") as handle:
-            record = json.load(handle)
+            record = json.load(handle, object_pairs_hook=_reject_duplicate_json_keys)
+    except RecursionError as exc:
+        raise ValueError("run record JSON nesting exceeds the parser limit") from exc
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"cannot read valid UTF-8 JSON run record: {exc}") from exc
     print(format_run_report(record))
